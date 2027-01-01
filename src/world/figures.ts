@@ -16,6 +16,39 @@ interface Part { count: number; p: Span; n: Span; u: Span; j: Span; w: Span; lev
 interface Head { reach: number; fps: number; rigs: Record<string, Rig>; parts: Record<string, Part>; pics: Record<string, Span> }
 interface Pack { head: Head; data: ArrayBuffer; start: number; poses: Record<string, THREE.DataTexture>; pics: Map<string, THREE.Texture> }
 
+/** How long a download may stand still before it is started again, in milliseconds. */
+const PATIENCE = [8000, 15_000, 30_000, 60_000];
+/**
+ * Fetches a file, and asks again when nothing arrives for a while. Right after an update the
+ * first visitor's request can hang for a long time while the file is brought closer.
+ */
+async function download(url: string) {
+  for (let tries = 0; ; tries++) {
+    const stop = new AbortController();
+    let timer = 0;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => stop.abort(), PATIENCE[tries]);
+    };
+    wait();
+    try {
+      const reply = await fetch(url, { signal: stop.signal });
+      if (!reply.ok || !reply.body) throw new Error(`${reply.status}`);
+      const chunks: Uint8Array<ArrayBuffer>[] = [];
+      const reader = reply.body.getReader();
+      for (let part = await reader.read(); !part.done; part = await reader.read()) {
+        chunks.push(part.value);
+        wait();
+      }
+      return new Blob(chunks);
+    } catch (error) {
+      if (tries >= PATIENCE.length - 1) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /** Everyone in the room, plus Sunny and the trial figure in the dressing room. */
 const MOST = MAX_PEOPLE + 2;
 
@@ -45,9 +78,8 @@ export class Figures {
     return job;
   }
   private async fetch(name: string) {
-    const reply = await fetch(files[name]);
-    if (!reply.ok || !reply.body) throw new Error(`${reply.status}`);
-    const data = await new Response(reply.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const packed = await download(files[name]);
+    const data = await new Response(packed.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const size = new DataView(data).getUint32(0, true);
     const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size))) as Head;
     const pack: Pack = { head, data, start: 4 + size, poses: {}, pics: new Map() };

@@ -90,10 +90,19 @@ function ready(me: Me, note = '') {
 }
 
 async function begin(me: Me) {
+  // Nobody should have to guess whether it is still working.
+  const slow = [
+    setTimeout(() => step.append(text('Still opening. The first visit after an update can take a little longer.', 'small')), 6000),
+    setTimeout(() => step.append(button('Try again', () => location.reload())), 20_000),
+  ];
+  const calm = () => slow.forEach((t) => clearTimeout(t));
   try {
     const { startGame } = await import('./game.ts');
     await startGame(me, {
-      wait: (pos) => show(el('h2', { textContent: 'The theatre is full' }), text(`You are number ${pos} in line. Keep this page open and you’ll go in by yourself when a place opens.`)),
+      wait(pos) {
+        calm();
+        show(el('h2', { textContent: 'The theatre is full' }), text(`You are number ${pos} in line. Keep this page open and you’ll go in by yourself when a place opens.`));
+      },
       // Coming back starts from a clean page, which then shows the reason.
       ended(why) {
         sessionStorage.setItem('note', why);
@@ -103,6 +112,8 @@ async function begin(me: Me) {
   } catch (error) {
     console.error(error);
     ready(me, 'The 3D view could not start. Update your browser, or turn on hardware acceleration in its settings, then try again.');
+  } finally {
+    calm();
   }
 }
 
