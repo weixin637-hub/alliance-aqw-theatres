@@ -21,12 +21,15 @@ One page, reviewed at the start of each milestone. Last reviewed for text chat a
 | Escaping a mute by leaving and coming back | Kept by account on the server until it ends | Yes |
 | Member deleting, clearing or muting | Role and two-factor checked by the room; refusals logged | Yes |
 | A “GIF” that is really a tracker or another site's picture | The room accepts only KLIPY's picture servers, and the page's security policy blocks the rest | Yes |
+| Taking licensed character models from the public repository | Only locked copies are there; a test fails if an unlocked one appears | Yes |
 | Scam links in chat | Shown as plain text, never clickable | By design |
 | Code hidden in a Discord name or chat message | Cleaned on the server and shown only as text | Yes |
 | Slipping past the waiting list into the movie | The relay asks the room whether the person has a place | Yes |
 | Branch test links reaching real data | They have no database or secrets, so sign-in stays off | By design |
 
 **Accepted for now:** a member can walk through a wall with a changed browser, except into the snack bar. It gains them nothing. The snack bar check covers the room itself, not the counter.
+
+**Also accepted:** visitors' browsers receive the unlocked characters, as any 3D site must, and the license allows that.
 
 **Also accepted:** signed-in members' browsers can see the KLIPY key, because KLIPY requires browsers to search directly. Someone could use up its searches, which would only pause GIFs. A member with a changed browser could also send a KLIPY GIF that the strict filter hides; staff can delete it and mute them.
 
