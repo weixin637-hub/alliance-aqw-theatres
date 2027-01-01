@@ -1,0 +1,275 @@
+// Walks through the entry rules against the running site (npm run dev in another window).
+import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import { packPiece, unpackSteps } from '../shared/protocol.ts';
+import { Client, pause } from '../scripts/client.mjs';
+import { makeSessions } from '../scripts/load-test.mjs';
+import { PEOPLE, SERVERS } from '../scripts/pretend-discord.mjs';
+
+let failed = 0;
+async function check(name, run) {
+  try {
+    await run();
+    console.log(`ok   ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${name}\n     ${String(e.message).split('\n').slice(0, 4).join('\n     ')}`);
+  }
+}
+const known = new Map();
+/** Signs in once per person and reuses it while it lasts, as a browser would. */
+const as = async (who, alliance) => {
+  const c = alliance ? (known.get(who) ?? new Client()) : new Client();
+  const now = c.cookie ? await c.api('me') : { state: 'out' };
+  if (now.state === 'out') await c.signIn(who);
+  if (alliance) known.set(who, c);
+  if (alliance && now.alliance !== alliance) assert.equal((await c.api('choose', { alliance })).status, 200, `${who} could not choose ${alliance}`);
+  return c;
+};
+const isIn = (m) => m.t === 'in';
+
+const owner = await as('owner', 'raven');
+await check('nobody can enter before an admin opens an alliance', async () => {
+  const c = await as('raven');
+  assert.equal((await c.api('me')).state, 'choose');
+  assert.equal((await c.api('choose', { alliance: 'raven' })).status, 403);
+});
+await check('the owner adds server IDs and opens the alliances', async () => {
+  assert.equal((await owner.api('admin/alliance', { key: 'raven', guildId: '', tag: 'Raven', enabled: true })).status, 400);
+  for (const [key, guildId] of Object.entries(SERVERS)) assert.equal((await owner.api('admin/alliance', { key, guildId, tag: key[0].toUpperCase() + key.slice(1), enabled: true })).status, 200);
+});
+await check('sign-in cookie is protected, and Discord’s token is cancelled', async () => {
+  const c = new Client();
+  const { location, cookies } = await c.signIn('raven');
+  assert.equal(location, '/');
+  const s = cookies.find((x) => x.startsWith('__Host-session='));
+  for (const flag of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) assert.ok(s.includes(flag), flag);
+  assert.ok(!JSON.stringify(await c.api('me')).match(/token|guild|299999/));
+});
+await check('a sign-in reply that was not asked for is refused', async () => {
+  const r = await fetch('http://127.0.0.1:8787/auth/callback?code=abc&state=made-up', { redirect: 'manual', headers: { Cookie: '__Host-signin=other.value' } });
+  assert.equal(r.headers.get('location'), '/?signin=expired');
+});
+await check('wrong alliance is refused with a reason, and they can pick again', async () => {
+  const c = await as('raven');
+  const no = await c.api('choose', { alliance: 'oath' });
+  assert.equal(no.status, 403);
+  assert.match(no.error, /aren’t in the Oath server/);
+  assert.equal((await c.api('choose', { alliance: 'raven' })).status, 200);
+});
+await check('an account in none of the five never gets in', async () => {
+  const c = await as('outsider');
+  for (const key of Object.keys(SERVERS)) assert.equal((await c.api('choose', { alliance: key })).status, 403);
+  assert.equal(await c.open('/live').closed, 4002);
+});
+await check('requests from other websites are refused', async () => {
+  const c = await as('raven', 'raven');
+  assert.equal((await c.api('logout', {}, { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await c.api('logout', {}, { 'X-Drive-In': '' })).status, 403);
+  assert.equal((await c.api('logout', {}, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal(await c.open('/live', { Origin: 'https://evil.example' }).closed, -1);
+  assert.equal(await new Client().open('/live').closed, 4002);
+});
+await check('names arrive clean, with emoji and other languages intact', async () => {
+  const [a, b] = [await as('oath', 'oath'), await as('tricky', 'raven')];
+  const la = a.open('/live');
+  await la.until(isIn);
+  const lb = b.open('/live');
+  const { people } = await lb.until(isIn);
+  assert.ok(people.some((p) => p.name === PEOPLE.oath.name && p.tag === 'Oath'));
+  const t = (await la.until((m) => m.t === 'join')).p.name;
+  assert.ok(!/[\u202E\u0007]/.test(t) && [...t].length <= 32, t);
+  await Promise.all([la.bye(), lb.bye()]);
+});
+await check('people see each other walk, and cheats are sent back', async () => {
+  const [a, b] = [(await as('raven', 'raven')).open('/live'), (await as('oath', 'oath')).open('/live')];
+  const me = await a.until(isIn);
+  await b.until(isIn);
+  const { x, z } = me.people[0];
+  await pause(300);
+  a.say({ t: 'm', x: x + 1, z, r: 1, w: 1 });
+  const steps = await b.until((m) => m instanceof ArrayBuffer);
+  assert.ok(Math.abs(unpackSteps(steps)[0].x - (x + 1)) < 0.02);
+  a.say({ t: 'm', x: x + 30, z, r: 1, w: 1 });
+  const back = await a.until((m) => m.t === 'back');
+  assert.ok(Math.abs(back.x - (x + 1)) < 0.02);
+  await Promise.all([a.bye(), b.bye()]);
+});
+await check('a second tab moves the session there, in the same spot', async () => {
+  const c = await as('raven', 'raven');
+  const one = c.open('/live');
+  const first = await one.until(isIn);
+  const two = c.open('/live');
+  const second = await two.until(isIn);
+  assert.equal(await one.closed, 4001);
+  assert.equal(second.n, first.n);
+  assert.equal(second.people.filter((p) => p.n === first.n).length, 1);
+  await two.bye();
+});
+await check('only the owner can appoint admins; tools need two-factor', async () => {
+  assert.equal((await owner.api('admin/staff', { id: PEOPLE.admin.id, role: 'admin', movie: true, note: 'Movie Admin' })).status, 200);
+  assert.equal((await owner.api('admin/staff', { id: PEOPLE.staff.id, role: 'staff' })).status, 200);
+  assert.equal((await owner.api('admin/staff', { id: PEOPLE.nomfa.id, role: 'admin' })).status, 200);
+  const admin = await as('admin', 'raven');
+  assert.equal((await admin.api('me')).movie, true);
+  assert.equal((await admin.api('admin/staff', { id: '100000000000000099', role: 'admin' })).status, 403);
+  assert.equal((await admin.api('admin/unstaff', { id: PEOPLE.nomfa.id })).status, 403);
+  const no2fa = await as('nomfa', 'solaris');
+  assert.equal((await no2fa.api('me')).tools, false);
+  assert.equal((await no2fa.api('admin')).status, 403);
+  const member = await as('raven', 'raven');
+  assert.equal((await member.api('admin')).status, 403);
+  assert.equal((await member.api('admin/ban', { id: PEOPLE.staff.id, reason: 'x' })).status, 403);
+});
+
+const piece = (i, size = 1000, level = 'h') => packPiece(level, { i, s: i * 2000, d: 2000, mime: 'video/mp4; codecs="avc1.64001f,mp4a.40.2"', init: 4 }, [new Uint8Array(4), new Uint8Array(size)]);
+await check('a member’s fake movie video and commands are refused', async () => {
+  const c = await as('raven', 'raven');
+  const live = c.open('/live');
+  await live.until(isIn);
+  assert.equal(await c.open('/movie?as=host').closed, -1);
+  const m = c.open('/movie');
+  await m.until((x) => x.t === 'state');
+  m.say(piece(0));
+  await m.until((x) => x.t === 'no');
+  m.got.length = 0;
+  m.say({ t: 'start', title: 'Hijack', rights: true, levels: ['l'] });
+  await m.until((x) => x.t === 'no');
+  m.got.length = 0;
+  m.say({ t: 'halt' });
+  await m.until((x) => x.t === 'no');
+  m.ws.close();
+  await live.bye();
+});
+await check('someone who is not in the room cannot open the movie', async () => {
+  assert.equal(await (await as('raven', 'raven')).open('/movie').closed, 4000);
+});
+await check('the host’s pieces reach viewers, late arrivals catch up, and another admin takes over', async () => {
+  const [a, o, v] = [await as('admin', 'raven'), owner, await as('oath', 'oath')];
+  const rooms = [a, o, v].map((c) => c.open('/live'));
+  await Promise.all(rooms.map((r) => r.until(isIn)));
+  const host = a.open('/movie?as=host');
+  await host.until((m) => m.t === 'state');
+  host.say({ t: 'start', title: 'The Last Mesa', rights: false, levels: ['h', 'l'] });
+  await host.until((m) => m.t === 'no');
+  host.say({ t: 'start', title: 'The Last Mesa', rights: true, levels: ['h', 'l'] });
+  await host.until((m) => m.t === 'go');
+  host.say(piece(0));
+  host.say(piece(0, 500, 'l'));
+  const view = v.open('/movie');
+  assert.equal((await view.until((m) => m.t === 'state')).title, 'The Last Mesa');
+  const got = await view.until((m) => m instanceof ArrayBuffer);
+  assert.equal(new DataView(got).getUint8(16), 1, 'High by default');
+  view.say({ t: 'q', l: 'l' });
+  await view.until((m) => m instanceof ArrayBuffer && new DataView(m).getUint8(16) === 0);
+  const second = o.open('/movie?as=host');
+  await second.until((m) => m.t === 'state');
+  second.say({ t: 'start', title: 'Second show', rights: true, levels: ['l'] });
+  await host.until((m) => m.t === 'over');
+  await view.until((m) => m.t === 'state' && m.title === 'Second show');
+  second.ws.close();
+  await view.until((m) => m.t === 'state' && m.show === 'back');
+  const log = (await owner.api('admin')).history.map((h) => h.detail);
+  assert.ok(log.includes('The Last Mesa') && log.includes('Second show'));
+  view.ws.close();
+  await Promise.all(rooms.map((r) => r.bye()));
+});
+await check('a member cannot walk into the snack bar; staff can', async () => {
+  const walk = async (who, alliance) => {
+    const live = (await as(who, alliance)).open('/live');
+    let { x, z } = (await live.until(isIn)).people[0];
+    for (let i = 0; i < 60; i++) {
+      const d = Math.hypot(34 - x, 17 - z);
+      if (d < 0.5) break;
+      const s = Math.min(d, 1);
+      x += ((34 - x) / d) * s;
+      z += ((17 - z) / d) * s;
+      live.say({ t: 'm', x, z, r: 0, w: 1 });
+      await pause(200);
+      if (live.got.some((m) => m.t === 'back')) break;
+    }
+    const turnedBack = live.got.some((m) => m.t === 'back');
+    await live.bye();
+    return turnedBack;
+  };
+  const [member, staff] = await Promise.all([walk('raven', 'raven'), walk('staff', 'solaris')]);
+  assert.equal(member, true);
+  assert.equal(staff, false);
+});
+await check('staff can remove a member, who is signed out; a member cannot remove anyone', async () => {
+  const m = await as('raven', 'raven');
+  const [s, l] = [(await as('staff', 'solaris')).open('/live'), m.open('/live')];
+  const sn = (await s.until(isIn)).n;
+  const { n } = await l.until(isIn);
+  l.say({ t: 'kick', n: sn });
+  await pause(300);
+  assert.equal(s.ws.readyState, 1);
+  s.say({ t: 'kick', n });
+  assert.equal(await l.closed, 4003);
+  assert.equal((await m.api('me')).state, 'out');
+  await s.bye();
+});
+await check('switching an alliance off removes its people at once', async () => {
+  const l = (await as('oath', 'oath')).open('/live');
+  await l.until(isIn);
+  const t = Date.now();
+  await owner.api('admin/alliance', { key: 'oath', guildId: SERVERS.oath, tag: 'Oath', enabled: false });
+  assert.equal(await l.closed, 4002);
+  assert.ok(Date.now() - t < 5000, `took ${Date.now() - t} ms`);
+  await owner.api('admin/alliance', { key: 'oath', guildId: SERVERS.oath, tag: 'Oath', enabled: true });
+});
+await check('a ban ends the session, blocks the next sign-in and can be lifted', async () => {
+  const c = await as('oath', 'oath');
+  const lists = await owner.api('admin/ban', { id: PEOPLE.oath.id, reason: 'Testing' });
+  assert.equal((await c.api('me')).state, 'out');
+  assert.ok(!JSON.stringify(lists.bans).includes(PEOPLE.oath.id), 'the full ID must not be stored');
+  assert.equal((await new Client().signIn('oath')).location, '/?signin=banned');
+  await owner.api('admin/unban', { code: lists.bans[0].code });
+  assert.equal((await new Client().signIn('oath')).location, '/');
+});
+await check('“Delete my data” removes the profile and signs out', async () => {
+  const c = await as('raven', 'raven');
+  assert.equal((await c.api('delete-me', {})).status, 200);
+  assert.equal((await c.api('me')).state, 'out');
+});
+await check('50 members fill up, 51 waits, 8 staff still enter, and one place goes to one person', async () => {
+  const s = makeSessions(53, 9);
+  fs.mkdirSync('.load', { recursive: true });
+  fs.writeFileSync('.load/site-test.sql', s.add);
+  execSync('npx wrangler d1 execute DB --local --file .load/site-test.sql', { stdio: 'pipe' });
+  const open = (p) => new Client(undefined, p.cookie).open('/live');
+  const members = s.people.filter((p) => p.role === 'member');
+  const staff = s.people.filter((p) => p.role === 'staff');
+  const inside = members.slice(0, 49).map(open);
+  await Promise.all(inside.map((l) => l.until(isIn)));
+  // Two people try for the last place at the same moment.
+  const pair = members.slice(49, 51).map(open);
+  const first = await Promise.all(pair.map((l) => l.until((m) => m.t === 'in' || m.t === 'wait')));
+  assert.deepEqual(first.map((m) => m.t).sort(), ['in', 'wait']);
+  const third = open(members[51]);
+  assert.equal((await third.until((m) => m.t === 'wait')).pos, 2);
+  const crew = staff.slice(0, 8).map(open);
+  await Promise.all(crew.map((l) => l.until(isIn)));
+  const ninth = open(staff[8]);
+  assert.equal((await ninth.until((m) => m.t === 'wait')).pos, 3);
+  const usage = (await owner.api('admin')).usage;
+  assert.deepEqual([usage.members, usage.staff, usage.waiting], [50, 8, 3]);
+  // When a member leaves, the person who waited longest goes in.
+  await inside[0].bye();
+  const waiter = pair[first.findIndex((m) => m.t === 'wait')];
+  await waiter.until(isIn);
+  await third.until((m) => m.t === 'wait' && m.pos === 1);
+  // A dropped connection keeps its place, so nobody else gets it yet.
+  inside[1].ws.close();
+  await pause(500);
+  assert.equal(third.got.some(isIn), false);
+  const again = open(members[1]);
+  await again.until(isIn);
+  await Promise.all([...inside.slice(2), ...pair, third, again, ...crew, ninth].map((l) => l.bye()));
+  fs.writeFileSync('.load/site-test.sql', s.remove);
+  execSync('npx wrangler d1 execute DB --local --file .load/site-test.sql', { stdio: 'pipe' });
+});
+
+console.log(failed ? `\n${failed} failed` : '\nAll passed');
+process.exit(failed ? 1 : 0);

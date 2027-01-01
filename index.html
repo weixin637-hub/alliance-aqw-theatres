@@ -9,30 +9,28 @@
     <title>Alliance AQW Theatres</title>
   </head>
   <body>
-    <canvas id="world" tabindex="0" aria-label="3D view of the drive-in. Click, then move the mouse to look around. Walk with W A S D or the arrow keys."></canvas>
-
-    <header id="brand">
-      <p class="name"></p>
-      <p class="stage">Look test</p>
-    </header>
-
-    <nav id="views" aria-label="Viewpoints"></nav>
-
-    <div id="tools">
-      <button id="detail" type="button"></button>
-      <button id="test" type="button">Test speed</button>
-      <output id="fps" aria-live="off"></output>
+    <canvas id="world" tabindex="0" hidden aria-label="3D view of the drive-in. Click, then move the mouse to look around. Walk with W A S D or the arrow keys."></canvas>
+    <div id="hud" hidden>
+      <div id="brand">
+        <p class="name"></p>
+        <p id="people"></p>
+      </div>
+      <div id="tools"></div>
+      <p id="hint" role="status"></p>
+      <div id="stick" aria-hidden="true"><i></i></div>
     </div>
-
-    <p id="hint"></p>
-    <div id="stick" aria-hidden="true"><i></i></div>
     <div id="result" role="status" aria-live="polite" hidden></div>
 
-    <div id="cover">
-      <p class="name"></p>
-      <p id="status" role="status">Setting up the desert…</p>
-      <button id="enter" type="button" hidden>Enter the drive-in</button>
-    </div>
+    <main id="cover">
+      <div id="card">
+        <h1 class="name"></h1>
+        <div id="step" aria-live="polite"><p>Opening the gates…</p></div>
+      </div>
+      <footer>
+        <p>A fan-made site, not affiliated with or endorsed by Discord or Artix Entertainment.</p>
+        <a href="/privacy">Privacy</a>
+      </footer>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

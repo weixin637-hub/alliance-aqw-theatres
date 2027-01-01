@@ -1,250 +1,117 @@
-import '@fontsource/barlow-condensed/latin-500.css';
-import '@fontsource/barlow-condensed/latin-600.css';
-import '@fontsource/barlow-condensed/latin-700.css';
-import '@fontsource/oleo-script/latin-400.css';
-import '@fontsource/oleo-script/latin-700.css';
+import './fonts.ts';
 import './style.css';
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { REFUSED } from './access';
+import type { Role } from '../shared/protocol.ts';
 import { SITE_NAME } from './config';
-import { Controls, type View } from './controls';
-import { buildWorld, type Detail } from './world/world';
+import { $, api, button, el } from './ui/dom.ts';
 
-const VIEWS: View[] = [
-  { name: 'Arrive', from: [3, 2.1, 28], to: [9.5, 7, -30] },
-  { name: 'Front row', from: [-5.5, 1.7, -9], to: [-1, 12.5, -40] },
-  { name: 'Snack bar', from: [12.2, 2, 11], to: [34, 5, 15.2] },
-  { name: 'Gas station', from: [13.6, 2.2, -5.5], to: [36, 5.7, -11.2] },
-  { name: 'Cars', from: [3.2, 1.75, 9.8], to: [2.2, 3.1, -12] },
-  { name: 'Above', from: [-34, 15, 34], to: [11, 4.5, -15] },
-];
-const TEST_SECONDS = 20;
-const TARGET_FPS = 30;
+export interface Me {
+  state: 'setup' | 'out' | 'choose' | 'in';
+  name: string;
+  pic: string;
+  role: Role;
+  movie: boolean;
+  tools: boolean;
+  alliance?: string;
+  alliances: { key: string; label: string; open: boolean }[];
+}
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const touch = matchMedia('(pointer: coarse)').matches;
 document.title = SITE_NAME;
 document.querySelectorAll('.name').forEach((e) => (e.textContent = SITE_NAME));
-document.body.classList.toggle('touch', touch);
+const step = $('step');
+const show = (...nodes: (Node | false)[]) => step.replaceChildren(...nodes.filter((n): n is Node => !!n));
+const text = (t: string, className = '') => el('p', { textContent: t, className });
 
-const store = {
-  get: () => { try { return localStorage.getItem('detail'); } catch { return null; } },
-  set: (v: string) => { try { localStorage.setItem('detail', v); } catch { /* private browsing */ } },
+const SIGN_IN_NOTES: Record<string, string> = {
+  cancelled: 'You cancelled the Discord sign-in. Nothing was shared.',
+  expired: 'That sign-in took too long or was opened twice. Try again.',
+  failed: 'Discord couldn’t confirm your account just now. Try again in a minute.',
+  banned: 'This Discord account is banned from the theatre.',
+  slow: 'Too many sign-ins from your network. Wait a minute, then try again.',
+  setup: 'Sign-in isn’t set up on this copy of the site yet.',
 };
-function pickDetail(): Detail {
-  const saved = store.get();
-  if (saved === 'full' || saved === 'light') return saved;
-  const memory = (navigator as { deviceMemory?: number }).deviceMemory;
-  const weak = (memory !== undefined && memory <= 4) || (navigator.hardwareConcurrency ?? 8) <= 4;
-  return touch && weak ? 'light' : 'full';
+
+function signIn(note = '') {
+  const go = el('a', { className: 'button main', href: '/auth/login', textContent: 'Continue with Discord' });
+  show(
+    !!note && text(note, 'problem'),
+    text('We use your Discord name, picture and server list to let you in and show your name tag. We don’t see your email or messages. We never sell your data.', 'small'),
+    el('p', { className: 'small' }, el('a', { href: '/privacy', textContent: 'Read the full privacy notice' })),
+    go,
+  );
 }
 
-async function start() {
-  const detail = pickDetail();
-  const full = detail === 'full';
-  // Signs are drawn with these fonts, so they must be ready first.
-  await Promise.all(['400 40px "Oleo Script"', '700 40px "Oleo Script"', '600 40px "Barlow Condensed"', '700 40px "Barlow Condensed"'].map((f) => document.fonts.load(f)));
-
-  const canvas = $<HTMLCanvasElement>('world');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !full, powerPreference: 'high-performance' });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-
-  const world = buildWorld(renderer, detail);
-  world.rain.visible = !calm;
-  const camera = new THREE.PerspectiveCamera(54, 1, 0.1, 1200);
-
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-  const composer = full ? new EffectComposer(renderer, target) : undefined;
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.7, 0.95);
-  if (composer) {
-    composer.addPass(new RenderPass(world.scene, camera));
-    composer.addPass(bloom);
-    composer.addPass(new OutputPass());
-  }
-
-  // Sharpness starts at the phone's own and steps down if the picture stutters.
-  const sharpest = Math.min(devicePixelRatio, full ? 2 : 1.5);
-  let ratio = sharpest;
-  const resize = () => {
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(innerWidth, innerHeight, false);
-    composer?.setPixelRatio(ratio);
-    composer?.setSize(innerWidth, innerHeight);
-    world.setPixelRatio(ratio);
+function choose(me: Me, note = '') {
+  const pick = async (key: string, buttons: HTMLButtonElement[]) => {
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      await api('choose', { alliance: key });
+      ready(await api<Me>('me'));
+    } catch (error) {
+      choose(me, (error as Error).message);
+    }
   };
-  addEventListener('resize', resize);
-  resize();
-
-  const controls = new Controls(camera, canvas, $('stick'), world, calm);
-  const nav = $('views');
-  const buttons = VIEWS.map((view) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = view.name;
-    b.onclick = () => select(view);
-    nav.append(b);
+  const buttons = me.alliances.map((a) => {
+    const b = button(a.open ? a.label : `${a.label} (not open yet)`, () => void pick(a.key, buttons));
+    b.disabled = !a.open;
     return b;
   });
-  const mark = (view?: View) => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(VIEWS[i] === view)));
-  function select(view: View, seconds?: number) {
-    controls.goTo(view, seconds);
-    mark(view);
-  }
-  const hint = $('hint');
-  const say = (text: string) => {
-    hint.textContent = text;
-    hint.classList.remove('gone');
-    clearTimeout(quiet);
-    quiet = window.setTimeout(() => hint.classList.add('gone'), 7000);
-  };
-  let quiet = 0;
-  controls.onMove = () => mark();
-  controls.onSteer = (on) => {
-    document.body.classList.toggle('steering', on);
-    say(on ? `Move the mouse to look. Walk with W A S D. Press Esc for the cursor, or 1 to ${VIEWS.length} to jump.` : 'Click the view to look around with the mouse.');
-  };
-  addEventListener('keydown', (e) => {
-    if (e.code === 'Escape') controls.release();
-    const view = VIEWS[Number(e.key) - 1];
-    if (view && !test && !e.ctrlKey && !e.metaKey && !e.altKey) select(view);
-  });
-  select(VIEWS[0], 0);
-
-  const detailButton = $<HTMLButtonElement>('detail');
-  detailButton.textContent = full ? 'Detail: full' : 'Detail: light';
-  detailButton.onclick = () => {
-    store.set(full ? 'light' : 'full');
-    location.reload();
-  };
-
-  // --- Speed test: tours every viewpoint and reports the frame rate ---
-  const result = $('result');
-  const testButton = $<HTMLButtonElement>('test');
-  let test: { times: number[]; elapsed: number; stop: number } | undefined;
-  testButton.onclick = () => {
-    result.hidden = true;
-    testButton.disabled = true;
-    test = { times: [], elapsed: 0, stop: -1 };
-  };
-  function finishTest(times: number[]) {
-    test = undefined;
-    testButton.disabled = false;
-    const average = (times.length * 1000) / times.reduce((a, b) => a + b, 0);
-    const slow = [...times].sort((a, b) => b - a).slice(0, Math.max(1, Math.round(times.length * 0.05)));
-    const low = 1000 / (slow.reduce((a, b) => a + b, 0) / slow.length);
-    const pass = average >= TARGET_FPS && low >= TARGET_FPS * 0.8;
-    const title = document.createElement('h2');
-    title.textContent = pass ? 'Passed: smooth on this device' : 'Not smooth enough yet';
-    const text = document.createElement('p');
-    text.textContent = `Average ${Math.round(average)} frames a second, ${Math.round(low)} in the slowest moments. The goal is ${TARGET_FPS}. Detail: ${detail}, sharpness ${Math.round((ratio / sharpest) * 100)}%.`;
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = 'Close';
-    close.onclick = () => {
-      result.hidden = true;
-      testButton.focus();
-    };
-    result.replaceChildren(title, text, close);
-    result.hidden = false;
-    close.focus();
-  }
-
-  // Draw everything once behind the title screen, even what is out of view, so
-  // turning around for the first time never stutters.
-  const culled: THREE.Object3D[] = [];
-  world.scene.traverse((o) => {
-    if (o.frustumCulled) culled.push(o);
-    o.frustumCulled = false;
-  });
-  world.update(5, 0.016);
-  if (composer) composer.render(0.016);
-  else renderer.render(world.scene, camera);
-  culled.forEach((o) => (o.frustumCulled = true));
-
-  const fpsOut = $('fps');
-  let last = performance.now();
-  let time = 12; // open on the driving scene, so no words sit behind the title
-  let frames = 0;
-  let since = last;
-  let slowChecks = 0;
-  let turnedAway: ReturnType<typeof world.doors>;
-  let sharpnessChanged = false;
-  renderer.setAnimationLoop((now) => {
-    const raw = now - last;
-    last = now;
-    const dt = Math.min(raw / 1000, 0.1);
-    time += dt;
-
-    if (test && raw < 1000) {
-      test.elapsed += raw / 1000;
-      if (test.elapsed > 1) test.times.push(raw);
-      const stop = Math.floor((test.elapsed / TEST_SECONDS) * VIEWS.length);
-      if (stop !== test.stop && stop < VIEWS.length) {
-        test.stop = stop;
-        select(VIEWS[stop], 3.4);
-      }
-      if (test.elapsed >= TEST_SECONDS) finishTest(test.times);
-    }
-
-    // Resizing wipes the picture, so it must happen just before a frame is drawn.
-    if (sharpnessChanged) {
-      sharpnessChanged = false;
-      resize();
-    }
-    controls.update(dt);
-    const refused = world.doors(camera.position, dt);
-    if (refused !== turnedAway && refused) say(REFUSED[refused]);
-    turnedAway = refused;
-    world.update(time, dt);
-    if (composer) composer.render(dt);
-    else renderer.render(world.scene, camera);
-
-    frames++;
-    if (now - since >= 1000) {
-      const fps = (frames * 1000) / (now - since);
-      const steady = now - since < 2000; // ignore time spent in a background tab
-      frames = 0;
-      since = now;
-      fpsOut.textContent = `${Math.round(fps)} fps`;
-      slowChecks = steady && fps < 40 ? slowChecks + 1 : 0;
-      if (slowChecks >= 2) {
-        slowChecks = 0;
-        if (ratio > Math.max(0.8, sharpest * 0.5)) {
-          ratio = Math.max(0.8, sharpest * 0.5, ratio * 0.82);
-          sharpnessChanged = true;
-        } else {
-          bloom.enabled = false;
-        }
-      }
-    }
-  });
-
-  if (import.meta.env.DEV) Object.assign(window, { debug: { renderer, composer, bloom, world, camera, controls, VIEWS, select, skip: (t: number) => (time = t) } });
-  // One click or tap to enter. It also gives the mouse to the view.
-  const enter = $<HTMLButtonElement>('enter');
-  $('status').textContent = touch ? 'Drag to look around. Walk with the circle.' : 'Look with your mouse. Walk with W A S D.';
-  enter.hidden = false;
-  enter.focus();
-  $('cover').classList.add('ready');
-  enter.onclick = () => {
-    $('cover').classList.add('gone');
-    enter.blur();
-    if (touch) say('Drag to look. Use the circle to walk. Pinch to zoom.');
-    else void controls.steer();
-  };
+  show(
+    el('h2', { textContent: 'Which alliance are you from?' }),
+    !!note && text(note, 'problem'),
+    el('div', { className: 'choices' }, ...buttons),
+    me.alliances.every((a) => !a.open) && text('No alliance is open yet. An admin has to add the server IDs first.', 'small'),
+    button('Sign out', () => void signOut(), 'quiet'),
+  );
 }
 
-start().catch((error) => {
-  console.error(error);
-  $('status').textContent = 'The 3D view could not start. Update your browser, or turn on hardware acceleration in its settings, then reload.';
-});
+async function signOut() {
+  await api('logout', {}).catch(() => undefined);
+  signIn('You are signed out.');
+}
+
+function ready(me: Me, note = '') {
+  if (me.state !== 'in') return route(me, note);
+  const label = me.alliances.find((a) => a.key === me.alliance)?.label ?? '';
+  const enter = button('Enter the drive-in', () => {
+    enter.disabled = true;
+    enter.textContent = 'Opening the gates…';
+    void begin(me);
+  }, 'main');
+  show(
+    !!note && text(note, 'problem'),
+    el('p', {}, 'Welcome, ', el('bdi', { textContent: me.name }), ` of ${label}.`),
+    enter,
+    me.role !== 'member' && !me.tools && text('Your staff tools are off. Turn on two-factor sign-in in Discord, then sign in again.', 'small'),
+    button('Sign out', () => void signOut(), 'quiet'),
+  );
+  enter.focus();
+}
+
+async function begin(me: Me) {
+  try {
+    const { startGame } = await import('./game.ts');
+    await startGame(me, {
+      wait: (pos) => show(el('h2', { textContent: 'The theatre is full' }), text(`You are number ${pos} in line. Keep this page open and you’ll go in by yourself when a place opens.`)),
+      // Coming back starts from a clean page, which then shows the reason.
+      ended(why) {
+        sessionStorage.setItem('note', why);
+        location.replace('/');
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    ready(me, 'The 3D view could not start. Update your browser, or turn on hardware acceleration in its settings, then try again.');
+  }
+}
+
+function route(me: Me, note = '') {
+  if (me.state === 'setup') show(text('Sign-in isn’t set up on this copy of the site yet.'));
+  else if (me.state === 'out') signIn(note);
+  else if (me.state === 'choose') choose(me, note);
+  else ready(me, note);
+}
+
+const why = SIGN_IN_NOTES[new URLSearchParams(location.search).get('signin') ?? ''] ?? sessionStorage.getItem('note') ?? '';
+sessionStorage.removeItem('note');
+if (location.search) history.replaceState(null, '', '/');
+api<Me>('me').then((me) => route(me, why)).catch((error: Error) => show(text(error.message, 'problem'), button('Try again', () => location.reload())));

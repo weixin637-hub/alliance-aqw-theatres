@@ -124,6 +124,7 @@ People enter with Discord only, and the server decides who fits before anything 
 - The server then checks Discord’s list to confirm they really are in the alliance they chose. Without this check, anyone with the link could pick a name and walk in. If it doesn’t match, they can pick again. The rest of the list is discarded without being saved.
 - The chosen alliance shows above their head. Someone in several alliances can switch by signing in again.
 - Discord’s access token is used once and then revoked. It never reaches the browser.
+- Only the matching alliances are remembered for the sign-in, so someone who picks the wrong one can pick again without returning to Discord.
 - Membership is rechecked at every sign-in, and a sign-in lasts at most 12 hours. Someone who leaves an allied server mid-session is caught at the next sign-in, or staff can remove them at once.
 
 * The sign-in page says “A fan-made site, not affiliated with or endorsed by Discord or Artix Entertainment”, because it uses Discord sign-in and has AQW (AdventureQuest Worlds) in its name.
@@ -204,7 +205,7 @@ An admin with movie control presses “Share screen”, picks the browser tab pl
 | Top quality | Admins with movie control | High (720p, 2 Mbps) or Low (480p, 0.8 Mbps) |
 | Own quality | Every viewer | Auto, High or Low; the only movie control members see |
 
-- **How it works:** the host’s browser records the shared tab in 2-second pieces and sends each one once. The relay passes it to every viewer. Nothing is saved.
+- **How it works:** the host’s browser records the shared tab in 2-second pieces and sends each one once. Each piece stands on its own, so late arrivals can start at any piece. The relay passes it to every viewer, and everyone watches about 3.5 seconds behind the newest piece. Nothing is saved.
 - **Hosting needs** a computer with Chrome or Edge. The upload speed needed is checked before each show (see “Hosts in different places”). [Firefox and Safari can’t share sound](https://caniuse.com/mdn-api_mediadevices_getdisplaymedia_audio_capture_support), and [phones can’t share a screen](https://web-platform-dx.github.io/web-features-explorer/features/screen-capture/). Phones can still watch.
 - The site asks the host to share one tab rather than the whole screen, so private notifications stay hidden and the sound comes through.
 - A movie file on the host’s computer works too: open it in a browser tab and share that tab.
@@ -288,6 +289,8 @@ One live room on Cloudflare holds the truth about who is inside and where they a
 | Avatar and car choices | Return to the same look | Same |
 | Sign-in session (scrambled, not readable) | Stay signed in | 12 hours |
 | Alliance list, staff whitelist, roles | Admin settings | Until an admin changes them |
+| Whether Discord two-factor is on | Unlocks staff and admin tools | With the sign-in session |
+| Title, host and time of each movie | Shows who shared what | 90 days |
 | Bans | Keep banned accounts out | Until lifted |
 | Admin and staff history | Accountability | 90 days |
 | Security logs with network addresses | Limit abuse and investigate problems | Up to 3 days |

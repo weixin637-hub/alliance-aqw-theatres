@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { EYE_HEIGHT, WALK_RADIUS } from './config';
-import { pushOut, type Block } from './world/room';
+import { EYE_HEIGHT, WALK_RADIUS, WALK_SPEED } from './config';
+import { gap, pushOut, type Block } from './world/room';
 import type { Circle } from './world/world';
 
 export interface View {
@@ -9,7 +9,10 @@ export interface View {
   to: THREE.Vector3Tuple;
 }
 
-const WALK_SPEED = 4.2;
+/** The camera looks over the right shoulder, this far back at first. */
+const BEHIND = 3.4;
+const FARTHEST = 6.5;
+const SHOULDER = 0.62;
 /** Radians turned for each pixel the mouse moves. */
 const MOUSE_TURN = 0.0021;
 const KEYS: Record<string, [number, number]> = {
@@ -33,13 +36,19 @@ export interface Ground {
  * turning while the cursor rests at an edge. Touch screens drag.
  */
 export class Controls {
-  onMove?: () => void;
+  /** Where the visitor's own avatar stands, and how fast it is walking. */
+  readonly body = new THREE.Vector3();
+  pace = 0;
+  /** True while the camera tours the viewpoints without the avatar. */
+  touring = false;
+  private back = BEHIND;
+  private shown = BEHIND;
   /** Told whenever the mouse starts or stops steering the view. */
   onSteer?: (steering: boolean) => void;
   private steering = false;
   private follow = false;
   private readonly edge = new THREE.Vector2();
-  private yaw = 0;
+  yaw = 0;
   private pitch = 0;
   private zoom = 1;
   private readonly held = new Set<string>();
@@ -82,9 +91,9 @@ export class Controls {
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.touches.size === 2) {
         const [a, b] = [...this.touches.values()];
-        const gap = Math.hypot(a.x - b.x, a.y - b.y);
-        if (this.pinch) this.setZoom(this.zoom * (gap / this.pinch));
-        this.pinch = gap;
+        const wide = Math.hypot(a.x - b.x, a.y - b.y);
+        if (this.pinch) this.zoomBy(wide / this.pinch);
+        this.pinch = wide;
         return;
       }
       const k = ((camera.fov * Math.PI) / 180 / innerHeight) * 1.15;
@@ -116,7 +125,7 @@ export class Controls {
     canvas.addEventListener('pointercancel', lift);
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.0011));
+      this.zoomBy(Math.exp(-e.deltaY * 0.0011));
     }, { passive: false });
 
     const knob = stick.firstElementChild as HTMLElement;
@@ -157,7 +166,7 @@ export class Controls {
   /** Give the cursor back, for people who press Esc without a captured mouse. */
   release() {
     if (document.pointerLockElement) document.exitPointerLock();
-    else this.setSteering(false);
+    else if (this.steering) this.setSteering(false);
   }
 
   private everSteered = false;
@@ -172,7 +181,7 @@ export class Controls {
   goTo(view: View, seconds = 2.2) {
     const to = new THREE.Vector3(...view.from);
     const b = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(to, new THREE.Vector3(...view.to), new THREE.Vector3(0, 1, 0)));
-    this.setZoom(1);
+    this.zoom = 1;
     if (this.calm || seconds === 0) {
       this.camera.position.copy(to);
       this.camera.quaternion.copy(b);
@@ -188,7 +197,6 @@ export class Controls {
       this.glide = undefined;
       this.readAngles();
     }
-    this.onMove?.();
   }
 
   private look(dx: number, dy: number) {
@@ -197,8 +205,21 @@ export class Controls {
     this.pitch = THREE.MathUtils.clamp(this.pitch + dy, -1.2, 1.35);
   }
 
-  private setZoom(z: number) {
-    this.zoom = THREE.MathUtils.clamp(z, 1, 3);
+  /** Zooming in first brings the camera to the avatar's eyes, then magnifies. */
+  private zoomBy(k: number) {
+    if (this.zoom > 1 || (k > 1 && this.back === 0)) this.zoom = THREE.MathUtils.clamp(this.zoom * k, 1, 3);
+    else if (k > 1) this.back = this.back / k < 1.1 ? 0 : this.back / k;
+    else this.back = Math.min(FARTHEST, Math.max(this.back, 1.1) / k);
+  }
+  get firstPerson() {
+    return !this.touring && this.shown < 0.7;
+  }
+
+  /** Put the avatar somewhere, such as its place in the room. */
+  stand(x: number, z: number, yaw: number) {
+    this.body.set(x, this.ground.floorAt(x, z), z);
+    this.yaw = yaw;
+    this.speed.set(0, 0);
   }
 
   private readAngles() {
@@ -230,35 +251,71 @@ export class Controls {
       return;
     }
     if (this.edge.lengthSq() > 0) this.look(-this.edge.x * dt * 1.9, -this.edge.y * dt * 1.1);
-    camera.rotation.set(this.pitch, this.yaw, 0);
+    if (this.touring) return;
 
     const want = this.stick.clone();
     for (const code of this.held) want.add(new THREE.Vector2(...KEYS[code]));
     want.clampLength(0, 1).multiplyScalar(WALK_SPEED);
     this.speed.lerp(want, 1 - Math.exp(-dt * 10));
-    if (this.speed.lengthSq() < 0.0004) return;
+    if (this.speed.lengthSq() < 0.0025 && !want.lengthSq()) this.speed.set(0, 0);
     const s = Math.sin(this.yaw);
     const c = Math.cos(this.yaw);
-    const p = camera.position;
-    p.x += (this.speed.x * c - this.speed.y * s) * dt;
-    p.z += (-this.speed.x * s - this.speed.y * c) * dt;
-    // Anyone who starts walking from a high viewpoint comes back to eye level.
-    p.y += (EYE_HEIGHT + this.ground.floorAt(p.x, p.z) - p.y) * (1 - Math.exp(-dt * (p.y > 3 ? 3 : 10)));
-    for (const w of this.ground.walls) if (!w.open) pushOut(w, p, 0.3);
-    for (const b of this.ground.blocked) {
-      const dx = p.x - b.x;
-      const dz = p.z - b.z;
-      const d = Math.hypot(dx, dz) || 0.001;
-      const r = b.r + 0.3;
-      if (d < r) {
-        p.x = b.x + (dx / d) * r;
-        p.z = b.z + (dz / d) * r;
+    const p = this.body;
+    const beforeX = p.x;
+    const beforeZ = p.z;
+    if (this.speed.lengthSq()) {
+      p.x += (this.speed.x * c - this.speed.y * s) * dt;
+      p.z += (-this.speed.x * s - this.speed.y * c) * dt;
+      for (const w of this.ground.walls) if (!w.open) pushOut(w, p, 0.3);
+      for (const b of this.ground.blocked) {
+        const dx = p.x - b.x;
+        const dz = p.z - b.z;
+        const d = Math.hypot(dx, dz) || 0.001;
+        const r = b.r + 0.3;
+        if (d < r) {
+          p.x = b.x + (dx / d) * r;
+          p.z = b.z + (dz / d) * r;
+        }
+      }
+      const out = Math.hypot(p.x, p.z);
+      if (out > WALK_RADIUS) {
+        p.x *= WALK_RADIUS / out;
+        p.z *= WALK_RADIUS / out;
       }
     }
-    const out = Math.hypot(p.x, p.z);
-    if (out > WALK_RADIUS) {
-      p.x *= WALK_RADIUS / out;
-      p.z *= WALK_RADIUS / out;
-    }
+    this.pace = Math.hypot(p.x - beforeX, p.z - beforeZ) / Math.max(dt, 0.001);
+    p.y += (this.ground.floorAt(p.x, p.z) - p.y) * (1 - Math.exp(-dt * 10));
+    this.followBody(dt);
+  }
+
+  /** Place the camera over the avatar's shoulder, closer when a wall is in the way. */
+  private followBody(dt: number) {
+    const { camera, body } = this;
+    camera.rotation.set(this.pitch, this.yaw, 0);
+    const near = Math.min(1, this.back / 1.5);
+    const eye = pivot.set(body.x, body.y + EYE_HEIGHT - 0.08 * near, body.z);
+    const aside = SHOULDER * near;
+    const step = dir.set(1, 0, 0).applyEuler(flat.set(0, this.yaw, 0));
+    let side = 0;
+    while (side < aside && !this.blocks(eye.x + step.x * (side + 0.1), eye.y, eye.z + step.z * (side + 0.1))) side += 0.1;
+    eye.addScaledVector(step, Math.min(side, aside));
+    const away = dir.set(0, 0, 1).applyQuaternion(camera.quaternion);
+    let far = 0;
+    while (far < this.back && !this.blocks(eye.x + away.x * (far + 0.15), eye.y + away.y * (far + 0.15), eye.z + away.z * (far + 0.15))) far += 0.15;
+    far = Math.min(far, this.back);
+    // Come in at once, ease back out.
+    this.shown = far < this.shown ? far : this.shown + (far - this.shown) * (1 - Math.exp(-dt * 5));
+    camera.position.copy(eye).addScaledVector(away, this.shown);
+  }
+  private blocks(x: number, y: number, z: number) {
+    const floor = this.ground.floorAt(x, z);
+    if (y < floor + 0.25) return true;
+    const indoors = this.ground.floorAt(this.body.x, this.body.z) > 0;
+    if (indoors && y > floor + 2.85) return true;
+    return y < 3.6 && this.ground.walls.some((w) => !w.open && gap(w, x, z) < 0.18);
   }
 }
+
+const pivot = new THREE.Vector3();
+const dir = new THREE.Vector3();
+const flat = new THREE.Euler();

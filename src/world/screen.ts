@@ -6,6 +6,9 @@ import { bar, box, merge, neonText, paint, place } from './util';
 /** The screen curves gently towards the audience at its sides. */
 const bow = (x: number) => SCREEN.curve * Math.pow(x / (SCREEN.width / 2), 2);
 
+/** Brightest the movie gets, as a share of a white page. A cinema screen in the dark needs no more. */
+const PEAK = 0.68;
+
 export function makeScreen(movie: THREE.Texture, solid: THREE.Material, glow: THREE.Material) {
   const group = new THREE.Group();
   group.position.set(SCREEN.x, SCREEN.y, SCREEN.z);
@@ -15,8 +18,33 @@ export function makeScreen(movie: THREE.Texture, solid: THREE.Material, glow: TH
   const p = picture.getAttribute('position');
   for (let i = 0; i < p.count; i++) p.setZ(i, bow(p.getX(i)));
   const pictureMat = new THREE.MeshBasicMaterial({ map: movie, fog: false });
-  pictureMat.color.setScalar(1.14);
+  // The whole scene is graded to look like film (ACES), which would wash the movie
+  // out. This undoes that grading in advance, so the picture keeps its own colours.
+  // White stops at PEAK, just under where the glow begins.
+  pictureMat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        vec3 beforeGrading(vec3 shown) {
+          const mat3 fromShown = mat3(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045775, 0.009295, 0.930118);
+          const mat3 fromFilm = mat3(1.764741, -0.147028, -0.036337, -0.675778, 1.160251, -0.162436, -0.088963, -0.013224, 1.198773);
+          vec3 y = clamp(fromShown * shown, 0.0, 0.95);
+          vec3 a = 1.0 - 0.983729 * y;
+          vec3 b = 0.0245786 - 0.4329510 * y;
+          vec3 c = -0.000090537 - 0.238081 * y;
+          vec3 v = (-b + sqrt(max(b * b - 4.0 * a * c, 0.0))) / (2.0 * a);
+          return max(fromFilm * v, 0.0) * 0.6;
+        }`,
+      )
+      .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = beforeGrading(diffuseColor.rgb * ${PEAK.toFixed(2)});`);
+  };
   group.add(new THREE.Mesh(picture, pictureMat));
+  const setPicture = (texture: THREE.Texture) => {
+    pictureMat.map = texture;
+    // Video and drawn pictures store colour differently, so the material must be rebuilt.
+    pictureMat.needsUpdate = true;
+  };
 
   const body: THREE.BufferGeometry[] = [];
   const lamps: THREE.BufferGeometry[] = [];
@@ -111,5 +139,5 @@ export function makeScreen(movie: THREE.Texture, solid: THREE.Material, glow: TH
   const frame = new THREE.Mesh(merge(body), solid);
   frame.castShadow = true;
   group.add(frame, new THREE.Mesh(merge(lamps), glow));
-  return group;
+  return { group, setPicture };
 }

@@ -32,12 +32,16 @@ export function makeGround(segments: number, grain: THREE.Texture, movie: THREE.
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const picture = { value: movie };
+  /** 1 while a shared video is playing, which arrives in a different colour format. */
+  const isVideo = { value: 0 };
   // Rain-wet ground. Each puddle works out where its reflection hits the movie
   // screen and reads the picture there, which costs far less than a real mirror.
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, skyUniforms, {
       uGrain: { value: grain },
-      uMovie: { value: movie },
+      uMovie: picture,
+      uIsVideo: isVideo,
       uScreenPos: { value: new THREE.Vector3(SCREEN.x, SCREEN.y, SCREEN.z) },
       uScreenSize: { value: new THREE.Vector2(SCREEN.width, SCREEN.height) },
     });
@@ -50,6 +54,7 @@ export function makeGround(segments: number, grain: THREE.Texture, movie: THREE.
         /* glsl */ `#include <common>
         varying vec3 vW;
         uniform sampler2D uGrain, uMovie;
+        uniform float uIsVideo;
         uniform vec3 uScreenPos;
         uniform vec2 uScreenSize;
         ${skyGLSL}`,
@@ -85,7 +90,8 @@ export function makeGround(segments: number, grain: THREE.Texture, movie: THREE.
           vec2 soft = mix(vec2(0.16), vec2(0.025), wet);
           vec2 inside = smoothstep(-soft, soft, uv) * smoothstep(-soft, soft, 1.0 - uv);
           vec3 pic = textureLod(uMovie, clamp(uv, 0.02, 0.98), mix(5.0, 1.0, wet)).rgb;
-          refl = mix(refl, pic * 1.25, inside.x * inside.y * step(0.0, t) * (1.0 - smoothstep(25.0, 29.0, vW.x)));
+          pic = mix(pic, pow(pic, vec3(2.2)), uIsVideo);
+          refl = mix(refl, pic * 0.8, inside.x * inside.y * step(0.0, t) * (1.0 - smoothstep(25.0, 29.0, vW.x)));
         }
         outgoingLight = mix(outgoingLight, refl, clamp(fres * mix(0.20 * lot, 1.0, wet), 0.0, 0.92));
         #include <opaque_fragment>`,
@@ -93,7 +99,10 @@ export function makeGround(segments: number, grain: THREE.Texture, movie: THREE.
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
-  return mesh;
+  return { mesh, setPicture: (texture: THREE.Texture) => {
+    picture.value = texture;
+    isVideo.value = texture instanceof THREE.VideoTexture ? 1 : 0;
+  } };
 }
 
 const STRATA: [number, string][] = [
