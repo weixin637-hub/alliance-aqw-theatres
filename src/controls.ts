@@ -88,7 +88,8 @@ export class Controls {
         return;
       }
       const k = ((camera.fov * Math.PI) / 180 / innerHeight) * 1.15;
-      this.look(dx * k, dy * k);
+      // Look the way the finger moves, the same as the mouse.
+      this.look(-dx * k, -dy * k);
     });
     document.addEventListener('pointerlockchange', () => this.setSteering(document.pointerLockElement === canvas));
     document.addEventListener('mousemove', (e) => {
