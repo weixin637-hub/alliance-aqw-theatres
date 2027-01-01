@@ -61,10 +61,17 @@ await check('wrong alliance is refused with a reason, and they can pick again', 
   assert.match(no.error, /aren’t in the Oath server/);
   assert.equal((await c.api('choose', { alliance: 'raven' })).status, 200);
 });
-await check('an account in none of the five never gets in', async () => {
+await check('an account in none of the alliances never gets in', async () => {
   const c = await as('outsider');
   for (const key of Object.keys(SERVERS)) assert.equal((await c.api('choose', { alliance: key })).status, 403);
   assert.equal(await c.open('/live').closed, 4002);
+});
+await check('a member of Alter gets in under the Alter tag, and into no other alliance', async () => {
+  const c = await as('alter', 'alter');
+  assert.equal((await c.api('choose', { alliance: 'raven' })).status, 403);
+  const live = c.open('/live');
+  assert.equal((await live.until(isIn)).people[0].tag, 'Alter');
+  await live.bye();
 });
 await check('requests from other websites are refused', async () => {
   const c = await as('raven', 'raven');

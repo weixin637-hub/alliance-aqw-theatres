@@ -6,7 +6,7 @@ Dec 31, 2026 · @Astral Modulator
 
 Alliance AQW Theatres is a 3D desert drive-in cinema that runs in the browser, where members of allied Discord servers hang out as custom avatars and watch a movie together. It holds 50 members plus 8 whitelisted staff and works on phones and tablets. It uses only services that never ask for a payment card, so it can’t produce a bill.
 
-Members sign in with Discord, choose their alliance (Raven, Solaris, Vanaheim, Stormforged or Oath), and get in once the site confirms they belong to it. Inside, they walk a colorful map, change their look, grab food and throw it, and park a car they have customized. Selected admins control the movie for everyone.
+Members sign in with Discord, choose their alliance (Raven, Solaris, Vanaheim, Stormforged, Oath or Alter), and get in once the site confirms they belong to it. Inside, they walk a colorful map, change their look, grab food and throw it, and park a car they have customized. Selected admins control the movie for everyone.
 
 Three decisions shape the build:
 
@@ -100,7 +100,7 @@ People enter with Discord only, and the server decides who fits before anything 
 ![Diagram: Staff can still enter when all 50 member places are full (how someone gets in · 4 checks)](images/chart-26a112d32ddf34de.png)
 
 + Sign in with Discord · approve profile and server list
-+ Site asks: which alliance? · they pick one of the five
++ Site asks: which alliance? · they pick one of the six
 + Really a member, not banned? · checked with Discord, every sign-in
 + Not allowed in · can pick again or see how to join
 + On the staff whitelist? · matched by Discord ID
@@ -123,7 +123,7 @@ People enter with Discord only, and the server decides who fits before anything 
 ### Sign-in
 
 - The site asks Discord for two permissions: `identify` (name, ID, picture) and `guilds` ([the list of servers they are in](https://docs.discord.com/developers/resources/user)). It never asks for email, messages or the ability to post.
-- Right after sign-in, the site asks “Which alliance are you from?” and shows five choices: Raven, Solaris, Vanaheim, Stormforged and Oath. How someone reached the link doesn’t matter.
+- Right after sign-in, the site asks “Which alliance are you from?” and shows six choices: Raven, Solaris, Vanaheim, Stormforged, Oath and Alter. How someone reached the link doesn’t matter.
 - The server then checks Discord’s list to confirm they really are in the alliance they chose. Without this check, anyone with the link could pick a name and walk in. If it doesn’t match, they can pick again. The rest of the list is discarded without being saved.
 - The chosen alliance shows above their head. Someone in several alliances can switch by signing in again.
 - Discord’s access token is used once and then revoked. It never reaches the browser.
@@ -142,7 +142,7 @@ People enter with Discord only, and the server decides who fits before anything 
 
 ### Admin panel
 
-- **Alliance servers:** add by server ID or by picking from the admin’s own servers; switch on or off; set the short clan name shown above avatars. The five alliances are listed from the start, but one can be chosen only after its server ID is added and it is switched on. The owner can always enter, so they can add the IDs. Switching one off removes the people who chose it within 60 seconds.
+- **Alliance servers:** add by server ID or by picking from the admin’s own servers; switch on or off; set the short clan name shown above avatars. The six alliances are listed from the start, but one can be chosen only after its server ID is added and it is switched on. The owner can always enter, so they can add the IDs. Switching one off removes the people who chose it within 60 seconds.
 - **Staff and admin list:** a page where the owner can add or remove people at any time, with no code change. Each entry has a Discord user ID, a role (Staff or Admin), a movie-control switch for admins, and an optional note such as a name. Changes apply within 60 seconds.
 - The list starts empty except for the owner, who has every permission, including movie control. Admins can add and remove staff, but only the owner can add admins or grant movie control.
 - The list can hold more than 8 people, but only 8 staff places exist.
@@ -453,7 +453,7 @@ Milestone 3 is the first public release. If the movie relay fails its test in mi
 
 ## Acceptance tests
 
-- [ ] Someone who picks an alliance they don’t belong to is refused, told why, and can pick again. An account in none of the five never gets in.
+- [ ] Someone who picks an alliance they don’t belong to is refused, told why, and can pick again. An account in none of the six never gets in.
 - [ ] With 50 members inside, member 51 waits, and 8 whitelisted staff still enter. A 59th person never gets in.
 - [ ] Two members trying for the last place at the same moment: exactly one enters.
 - [ ] A member who sends fake movie video or a fake movie-control message from the browser console is refused, and it is logged.
@@ -494,7 +494,7 @@ Milestone 3 is the first public release. If the movie relay fails its test in mi
 
 Nothing blocks the build. The owner can fill these in later:
 
-- [ ] Discord server IDs for Raven, Solaris, Vanaheim, Stormforged and Oath, needed before members can enter
+- [ ] Discord server IDs for Raven, Solaris, Vanaheim, Stormforged, Oath and Alter, needed before members can enter
 - [ ] Discord user IDs of staff and admins
 - [ ] A public contact for privacy questions, such as a new email address or a Discord support channel, needed before the first members sign in
 

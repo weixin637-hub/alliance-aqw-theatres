@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 
-export const SERVERS = { raven: '200000000000000001', solaris: '200000000000000002', vanaheim: '200000000000000003', stormforged: '200000000000000004', oath: '200000000000000005' };
+export const SERVERS = { raven: '200000000000000001', solaris: '200000000000000002', vanaheim: '200000000000000003', stormforged: '200000000000000004', oath: '200000000000000005', alter: '200000000000000006' };
 export const PEOPLE = {
   owner: { id: '100000000000000001', name: 'Astral Owner', in: ['raven'], mfa: true },
   admin: { id: '100000000000000002', name: 'Movie Admin', in: ['raven', 'oath'], mfa: true },
@@ -11,6 +11,7 @@ export const PEOPLE = {
   nomfa: { id: '100000000000000004', name: 'Staff Without 2FA', in: ['solaris'], mfa: false },
   raven: { id: '100000000000000005', name: 'Raven 🦅 José', in: ['raven'], mfa: false },
   oath: { id: '100000000000000006', name: 'オース 王 👨‍👩‍👧', in: ['oath'], mfa: false },
+  alter: { id: '100000000000000009', name: 'Alter Member', in: ['alter'], mfa: false },
   outsider: { id: '100000000000000007', name: 'Outsider', in: [], mfa: false },
   tricky: { id: '100000000000000008', name: '<img src=x onerror=alert(1)>\u202Egnp.\u0007 and a very long name that goes on', in: ['raven'], mfa: false },
 };

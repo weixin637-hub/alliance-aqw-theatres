@@ -8,7 +8,7 @@ A 3D drive-in movie theatre in the browser for allied Discord communities.
 
 ## What it is
 
-Members of five allied Discord servers (Raven, Solaris, Vanaheim, Stormforged and Oath) meet in a desert drive-in at dusk, walk around as custom avatars, and watch a movie together. It is designed for 50 members plus 8 staff, on computers, phones and tablets, using only free services.
+Members of six allied Discord servers (Raven, Solaris, Vanaheim, Stormforged, Oath and Alter) meet in a desert drive-in at dusk, walk around as custom avatars, and watch a movie together. It is designed for 50 members plus 8 staff, on computers, phones and tablets, using only free services.
 
 ## Planned features
 
