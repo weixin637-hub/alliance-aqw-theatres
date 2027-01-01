@@ -1,3 +1,5 @@
+import { SEATS } from './layout.ts';
+import { readLook } from './looks.ts';
 import { cleanText } from './text.ts';
 
 /** Everything the browser and the server say to each other. */
@@ -26,6 +28,8 @@ export const CHAT_BURST = 5;
 export const CHAT_EVERY_MS = 2000;
 /** A GIF counts as this many messages. */
 export const GIF_COST = 2;
+/** Shortest time between two changes of character. */
+export const LOOK_EVERY_MS = 1500;
 /** How long staff can mute someone, in minutes. */
 export const MUTES = [10, 60, 720] as const;
 
@@ -56,8 +60,12 @@ export interface Person {
   pic: string;
   tag: string;
   role: Role;
-  /** Decides the avatar's look until the dressing room exists. */
+  /** Decides the character of someone who hasn't chosen one. */
   seed: number;
+  /** The character they chose in the dressing room. See shared/looks.ts. */
+  look?: string;
+  /** The seat they are sitting in. See SEATS in shared/layout.ts. */
+  sit?: number;
   x: number;
   z: number;
   r: number;
@@ -67,6 +75,9 @@ export type RoomToClient =
   | { t: 'wait'; pos: number }
   | { t: 'join'; p: Person }
   | { t: 'leave'; n: number }
+  | { t: 'look'; n: number; look: string }
+  /** Someone sat down, or with -1, got out. */
+  | { t: 'sit'; n: number; s: number }
   | { t: 'back'; x: number; z: number; r: number }
   | { t: 'slow'; on: boolean }
   | Said
@@ -104,6 +115,9 @@ export interface Said {
 /** Sent just before a connection is closed on purpose, because the closing itself can take seconds to arrive. */
 export interface End { t: 'end'; code: number }
 export type ClientToRoom = { t: 'm'; x: number; z: number; r: number; w: 0 | 1 } | { t: 'kick'; n: number } | { t: 'bye' }
+  | { t: 'look'; look: string }
+  /** Sit in a seat, or with -1, get out. */
+  | { t: 'sit'; s: number }
   | { t: 'say'; text: string }
   | { t: 'gif'; gif: Gif }
   /** Delete one message: your own, or any if you are staff. */
@@ -243,6 +257,8 @@ export function readRoomMessage(text: string): ClientToRoom | undefined {
   if (m.t === 'kick' && Number.isInteger(m.n) && num(m.n, 0, MAX_PEOPLE - 1)) return { t: 'kick', n: m.n };
   if (m.t === 'bye') return { t: 'bye' };
   if (m.t === 'say' && typeof m.text === 'string' && m.text.length <= MAX_CHAT) return { t: 'say', text: m.text };
+  if (m.t === 'sit' && Number.isInteger(m.s) && num(m.s, -1, SEATS.length - 1)) return { t: 'sit', s: m.s };
+  if (m.t === 'look' && readLook(m.look)) return { t: 'look', look: m.look as string };
   if (m.t === 'gif') {
     const gif = readGif(m.gif);
     return gif && { t: 'gif', gif };

@@ -1,10 +1,18 @@
 import * as THREE from 'three';
 import { MAX_PEOPLE } from '../../shared/protocol.ts';
 import { Figures } from './figures';
-import { lookOf, type Look } from './looks';
+import { choiceOf, dress, type Look } from './looks';
+
+/** Moves for people who stay in one place. */
+export type Still = 'idle' | 'sit' | 'chat';
 
 interface Body {
   look: Look;
+  seed: number;
+  /** Set for figures who never walk. */
+  still?: Still;
+  /** Room above the seat's foot, when there is a roof. */
+  room?: number;
   at: THREE.Vector3;
   yaw: number;
   speed: number;
@@ -13,6 +21,7 @@ interface Body {
   walk: number;
   stride: number;
   jogging: boolean;
+  running: boolean;
   /** How much detail is drawn now. */
   level: number;
   /** Recent positions, replayed slightly late so movement looks smooth. */
@@ -24,9 +33,10 @@ const REPLAY_MS = 300;
 /** Distances in meters where less detail is enough. */
 const FULL_LEVELS = [7, 20];
 const LIGHT_LEVELS = [0, 7];
-/** Above this speed people jog, and their feet never hurry more than this. */
+/** Above these speeds people jog and run, and their feet never hurry more than this. */
 const JOG_AT = 2.2;
-const FASTEST = 1.4;
+const RUN_AT = 6.2;
+const FASTEST = 1.7;
 
 /** Everyone in the theatre. Avatars face -Z. */
 export class Crowd {
@@ -34,11 +44,13 @@ export class Crowd {
   readonly bodies = new Map<number, Body>();
   /** The visitor's own avatar hides when the camera is right behind their eyes. */
   hideOwn = false;
+  /** People who would sit between the visitor and the movie, on the visitor's own car. */
+  hidden = new Set<number>();
   private readonly figures: Figures;
   private readonly levels: number[];
   private readonly shade: THREE.InstancedMesh;
 
-  constructor(private readonly floorAt: (x: number, z: number) => number, full: boolean) {
+  constructor(private readonly floorAt: (x: number, z: number) => number, private readonly indoors: (x: number, z: number) => boolean, full: boolean) {
     this.figures = new Figures(full);
     this.levels = full ? FULL_LEVELS : LIGHT_LEVELS;
     this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0d0716', transparent: true, opacity: 0.42, depthWrite: false }), MAX_PEOPLE);
@@ -52,10 +64,47 @@ export class Crowd {
     return this.figures.load('people');
   }
 
-  add(n: number, seed: number, x: number, z: number, r: number, own: boolean) {
-    const look = lookOf(seed);
+  private fetch(look: Look) {
     for (const pack of new Set([look.pack, ...look.pieces.map((p) => p.pack)])) void this.figures.load(pack);
-    this.bodies.set(n, { look, at: new THREE.Vector3(x, this.floorAt(x, z), z), yaw: r, speed: 0, rest: (seed % 97) / 97, walk: 0, stride: 0, jogging: false, level: 0, path: [], own });
+    return look;
+  }
+  add(n: number, seed: number, chosen: string | undefined, x: number, z: number, r: number, own: boolean) {
+    const look = this.fetch(dress(choiceOf(chosen, seed), seed));
+    this.bodies.set(n, { look, seed, at: new THREE.Vector3(x, this.floorAt(x, z), z), yaw: r, speed: 0, rest: (seed % 97) / 97, walk: 0, stride: 0, jogging: false, running: false, level: 0, path: [], own });
+  }
+  /** Someone changed clothes. */
+  change(n: number, chosen: string | undefined) {
+    const b = this.bodies.get(n);
+    if (b) b.look = this.fetch(dress(choiceOf(chosen, b.seed), b.seed));
+  }
+  /** Someone sits down. */
+  settle(n: number, at: THREE.Vector3, yaw: number, still: Still, room?: number) {
+    const b = this.bodies.get(n);
+    if (!b) return;
+    Object.assign(b, { still, yaw, room, speed: 0, path: [] });
+    b.at.copy(at);
+  }
+  /** Back on their feet. */
+  rise(n: number, x: number, z: number) {
+    const b = this.bodies.get(n);
+    if (!b || !b.still) return;
+    Object.assign(b, { still: undefined, room: undefined, path: [] });
+    b.at.set(x, this.floorAt(x, z), z);
+  }
+  /** A figure that stays put, such as Sunny. Use numbers above every place in the room. */
+  stand(n: number, look: Look, at: THREE.Vector3, yaw: number, still: Still) {
+    const b = this.bodies.get(n);
+    if (b) {
+      // A hello starts at its beginning, and is always finished.
+      const greeting = b.still === 'chat';
+      if (still === 'chat' && !greeting) b.rest = 0;
+      return void Object.assign(b, { look: this.fetch(look), still: greeting ? 'chat' : still, yaw });
+    }
+    this.bodies.set(n, { look: this.fetch(look), seed: 0, still, at: at.clone(), yaw, speed: 0, rest: 0, walk: 0, stride: 0, jogging: false, running: false, level: 0, path: [], own: false });
+  }
+  turn(n: number, yaw: number) {
+    const b = this.bodies.get(n);
+    if (b) b.yaw = yaw;
   }
   remove(n: number) {
     this.bodies.delete(n);
@@ -76,6 +125,8 @@ export class Crowd {
   placeOwn(n: number, at: THREE.Vector3, yaw: number, speed: number) {
     const b = this.bodies.get(n);
     if (!b) return;
+    // In a seat the body faces the way the car does, whatever its owner looks at.
+    if (b.still) return;
     b.at.copy(at);
     b.yaw = yaw;
     b.speed = speed;
@@ -84,10 +135,10 @@ export class Crowd {
   update(now: number, dt: number, eye: THREE.Vector3) {
     this.figures.clear();
     let shades = 0;
-    for (const b of this.bodies.values()) {
-      if (!b.own) this.follow(b, now - REPLAY_MS, dt);
-      if (b.own && this.hideOwn) continue;
-      if (this.pose(b, dt, eye)) this.shade.setMatrixAt(shades++, local.compose(spot.set(b.at.x, b.at.y + 0.025, b.at.z), quat.identity(), size.setScalar(b.look.wide)));
+    for (const [n, b] of this.bodies) {
+      if (!b.own && !b.still) this.follow(b, now - REPLAY_MS, dt);
+      if ((b.own && this.hideOwn) || this.hidden.has(n)) continue;
+      if (this.pose(b, dt, eye) && (!b.still || b.still === 'idle')) this.shade.setMatrixAt(shades++, local.compose(spot.set(b.at.x, b.at.y + 0.025, b.at.z), quat.identity(), size.setScalar(b.look.wide)));
     }
     this.figures.finish();
     this.shade.count = shades;
@@ -104,7 +155,7 @@ export class Crowd {
     const x = from.x + (to.x - from.x) * k;
     const z = from.z + (to.z - from.z) * k;
     const moved = Math.hypot(x - b.at.x, z - b.at.z) / Math.max(dt, 0.001);
-    b.speed += (Math.min(moved, 6) - b.speed) * (1 - Math.exp(-dt * 12));
+    b.speed += (Math.min(moved, 10) - b.speed) * (1 - Math.exp(-dt * 12));
     b.at.x = x;
     b.at.z = z;
     b.at.y += (this.floorAt(x, z) - b.at.y) * (1 - Math.exp(-dt * 12));
@@ -120,9 +171,13 @@ export class Crowd {
     b.stride += ((b.speed > 0.15 ? 1 : 0) - b.stride) * (1 - Math.exp(-dt * 10));
     // The line between walking and jogging is a little wide, so nobody flickers between them.
     b.jogging = b.speed > JOG_AT * (b.jogging ? 0.85 : 1.1);
-    const go = rig.moves[b.jogging ? 'jog' : 'walk'];
-    const rest = rig.moves.idle;
-    b.rest = (b.rest + dt / rest.seconds) % 1;
+    b.running = b.speed > RUN_AT * (b.running ? 0.9 : 1.05);
+    const go = (b.running && rig.moves.run) || rig.moves[b.jogging ? 'jog' : 'walk'];
+    const rest = (b.still && rig.moves[b.still]) || rig.moves.idle;
+    b.rest += dt / rest.seconds;
+    // After one hello the hands stay on the lap, until the next visit.
+    if (b.rest >= 1 && b.still === 'chat') b.still = 'sit';
+    b.rest %= 1;
     b.walk = (b.walk + Math.min(b.speed / ((go.stride ?? 1) * look.size), FASTEST / go.seconds) * dt) % 1;
     let a: number, next: number, mix: number;
     if (b.stride > 0.02 && b.stride < 0.98) {
@@ -142,16 +197,29 @@ export class Crowd {
     const [near, middle] = this.levels;
     const edge = (d: number, level: number) => far > d * (b.level > level ? 0.9 : 1);
     b.level = edge(middle, 1) ? 2 : edge(near, 0) ? 1 : 0;
-    root.compose(b.at, quat.setFromAxisAngle(UP, b.yaw + Math.PI), size.setScalar(look.size));
-    for (const p of look.pieces) if (!p.near || far < 12) this.figures.put(p, look.pack, look.rig, b.level, root, a, next, mix);
+    const [fit, lift] = this.fit(b, rig);
+    root.compose(spot.copy(b.at).setY(b.at.y + lift), quat.setFromAxisAngle(UP, b.yaw + Math.PI), size.setScalar(look.size * fit));
+    const inside = this.indoors(b.at.x, b.at.z);
+    for (const p of look.pieces) if (!p.near || far < 12) this.figures.put(p, look.pack, look.rig, b.level, root, a, next, mix, inside);
     return true;
+  }
+  /** How much smaller someone sits, and how far up, so that they fit the seat and stay under the roof. */
+  private fit(b: Body, rig?: { tall: number; seated?: number }): readonly [number, number] {
+    if (b.still !== 'sit') return [1, 0];
+    const [size, lift] = b.look.seat ?? [1, 0];
+    if (!b.room || !rig) return [size, lift];
+    const k = Math.min(1, b.room / ((rig.seated ?? 0.7 * rig.tall) * b.look.size * size + lift));
+    return [size * k, lift * k + 0.47 * (1 - k)];
   }
   /** Where a name tag belongs. */
   top(n: number, out: THREE.Vector3) {
     const b = this.bodies.get(n);
     if (!b) return;
-    const tall = this.figures.rig(b.look.pack, b.look.rig)?.tall ?? 1.8;
-    return out.set(b.at.x, b.at.y + tall * b.look.size + 0.08, b.at.z);
+    const sitting = b.still === 'sit' || b.still === 'chat';
+    const rig = this.figures.rig(b.look.pack, b.look.rig);
+    const tall = sitting ? (rig?.seated ?? 0.74 * (rig?.tall ?? 1.8)) : (rig?.tall ?? 1.8);
+    const [fit, lift] = this.fit(b, rig);
+    return out.set(b.at.x, b.at.y + lift + tall * b.look.size * fit + 0.08, b.at.z);
   }
 }
 

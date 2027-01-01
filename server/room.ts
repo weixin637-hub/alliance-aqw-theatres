@@ -1,11 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
-import { ARRIVE, insideSnackBar, WALK_RADIUS, WALK_SPEED } from '../shared/layout.ts';
+import { ARRIVE, insideSnackBar, CAR_REACH, CARS, onTerrace, RUN_SPEED, seatGap, SEATS, WALK_RADIUS } from '../shared/layout.ts';
 import {
-  CHAT_BURST, CHAT_EVERY_MS, CLOSE, GIF_COST, HOLD_MS, MAX_CHAT, MAX_MESSAGES_PER_SECOND, MAX_ROOM_MESSAGE, outranks, packSteps, PLACES, readRoomMessage, STALE_MS, TICKS_PER_SECOND,
+  CHAT_BURST, CHAT_EVERY_MS, CLOSE, GIF_COST, HOLD_MS, LOOK_EVERY_MS, MAX_CHAT, MAX_MESSAGES_PER_SECOND, MAX_ROOM_MESSAGE, outranks, packSteps, PLACES, readRoomMessage, STALE_MS, TICKS_PER_SECOND,
   type Gif, type Person, type Role, type RoomToClient, type Step,
 } from '../shared/protocol.ts';
 import { cleanText } from '../shared/text.ts';
-import { findViewer, record, sha256, type Viewer } from './db.ts';
+import { findViewer, record, saveLook, sha256, type Viewer } from './db.ts';
 import { isReady, securityLog, theMovie, type Env, type ReadyEnv } from './env.ts';
 
 /** What the web server tells the room about someone it has already checked. */
@@ -21,6 +21,7 @@ interface Seat {
   tools: boolean;
   ip: string;
   seed: number;
+  look?: string;
   joined: number;
   checked: number;
   /** Place number, or -1 on the waiting list. */
@@ -29,12 +30,14 @@ interface Seat {
   x: number;
   z: number;
   r: number;
+  /** The seat they are in, if any. */
+  sit?: number;
   /** Numbers of their latest chat messages, so they can delete their own. */
   said: number[];
 }
 interface Hold { n: number; kind: 'member' | 'staff'; x: number; z: number; r: number; said?: number[]; until: number }
 /** Changes many times a second, so it lives in memory only. */
-interface Pace { at: number; distance: number; tokens: number; strikes: number; heard: number; talk: number; talked: number }
+interface Pace { at: number; distance: number; tokens: number; strikes: number; heard: number; talk: number; talked: number; dressed: number }
 
 const RECHECK_MS = 30 * 60_000;
 const PER_ADDRESS = 10;
@@ -87,7 +90,7 @@ export class LiveRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(ws);
 
     const now = Date.now();
-    const base = { id: viewer.id, hash: viewer.hash, name: viewer.name, pic: viewer.pic, tag: viewer.tag, role: viewer.role, tools: viewer.tools, ip, seed, joined: now, checked: now, said: [] as number[] };
+    const base = { id: viewer.id, hash: viewer.hash, name: viewer.name, pic: viewer.pic, tag: viewer.tag, role: viewer.role, tools: viewer.tools, ip, seed, look: viewer.look, joined: now, checked: now, said: [] as number[] };
     // One account holds one place: a second tab takes over from the first.
     const earlier = [...this.people].find(([, s]) => s.id === viewer.id);
     let place: Pick<Seat, 'n' | 'kind' | 'x' | 'z' | 'r'> | undefined;
@@ -95,6 +98,7 @@ export class LiveRoom extends DurableObject<Env> {
       const [old, seat] = earlier;
       this.forget(old);
       if (seat.kind !== 'wait') {
+        standUp(seat);
         place = seat;
         base.said = seat.said ?? [];
         this.tell({ t: 'leave', n: seat.n }, ws);
@@ -184,6 +188,8 @@ export class LiveRoom extends DurableObject<Env> {
     }
     if (seat.kind === 'wait') return;
     if (m.t === 'kick') return this.kick(ws, seat, m.n);
+    if (m.t === 'sit') return this.sit(ws, seat, m.s);
+    if (m.t === 'look') return this.change(seat, ws, pace, m.look, now);
     if (m.t === 'say') return this.say(ws, seat, pace, now, m.text);
     if (m.t === 'gif') return this.say(ws, seat, pace, now, '', m.gif);
     if (m.t === 'erase') return this.erase(ws, seat, m.i);
@@ -193,11 +199,13 @@ export class LiveRoom extends DurableObject<Env> {
   }
 
   private move(ws: WebSocket, seat: Seat, pace: Pace, m: { x: number; z: number; r: number; w: 0 | 1 }, now: number) {
-    // Distance allowance refills at walking speed, so late messages that arrive together still pass.
-    pace.distance = Math.min(5, pace.distance + ((now - pace.at) / 1000) * WALK_SPEED * 1.25);
+    // A step that was on its way when they sat down.
+    if (seat.sit !== undefined) return;
+    // Distance allowance refills at running speed, so late messages that arrive together still pass.
+    pace.distance = Math.min(9, pace.distance + ((now - pace.at) / 1000) * RUN_SPEED * 1.2);
     pace.at = now;
     const far = Math.hypot(m.x - seat.x, m.z - seat.z);
-    const blocked = far > pace.distance || Math.hypot(m.x, m.z) > WALK_RADIUS + 0.5 || (seat.role === 'member' && insideSnackBar(m.x, m.z));
+    const blocked = far > pace.distance || Math.hypot(m.x, m.z) > WALK_RADIUS + 0.5 || (seat.role === 'member' && (insideSnackBar(m.x, m.z) || onTerrace(m.x, m.z)));
     if (blocked) {
       pace.strikes += 0.25;
       return send(ws, { t: 'back', x: seat.x, z: seat.z, r: seat.r });
@@ -212,6 +220,23 @@ export class LiveRoom extends DurableObject<Env> {
     setTimeout(() => this.tick(), 1000 / (this.slow ? TICKS_PER_SECOND / 2 : TICKS_PER_SECOND));
   }
 
+  /** Sit in or on a car or on a stool, or get off it. One person a seat, and the crew's cars are for the crew. */
+  private sit(ws: WebSocket, seat: Seat, s: number) {
+    if (s < 0) {
+      if (seat.sit === undefined) return;
+      standUp(seat);
+    } else {
+      const place = SEATS[s];
+      const taken = [...this.people.values()].some((p) => p.sit === s && p !== seat);
+      if (seat.role === 'member' && CARS[place.car]?.crew) return this.refuse(ws, seat, 'refused-crew-seat');
+      if (seat.sit !== undefined || taken || seatGap(place, seat.x, seat.z) > CAR_REACH + 0.6) return send(ws, { t: 'sit', n: seat.n, s: seat.sit ?? -1 });
+      Object.assign(seat, { sit: s, x: round(place.x), z: round(place.z) });
+    }
+    this.moved.delete(seat.n);
+    ws.serializeAttachment(seat);
+    this.tell({ t: 'sit', n: seat.n, s });
+  }
+
   /** One combined update for everybody, instead of one message per person. */
   private tick() {
     this.ticking = false;
@@ -219,6 +244,18 @@ export class LiveRoom extends DurableObject<Env> {
     const packed = packSteps([...this.moved.values()]);
     this.moved.clear();
     for (const [ws, seat] of this.people) if (seat.kind !== 'wait') raw(ws, packed);
+  }
+
+  // ---- The dressing room ----
+  private async change(seat: Seat, ws: WebSocket, pace: Pace, look: string, now: number) {
+    if (look === seat.look) return;
+    // Too quick: show them what everyone else still sees.
+    if (now - pace.dressed < LOOK_EVERY_MS) return send(ws, { t: 'look', n: seat.n, look: seat.look ?? '' });
+    pace.dressed = now;
+    seat.look = look;
+    ws.serializeAttachment(seat);
+    this.tell({ t: 'look', n: seat.n, look });
+    if (isReady(this.env)) await saveLook(this.env, seat.id, look);
   }
 
   // ---- Chat: passed on to everyone inside, and written down nowhere ----
@@ -300,6 +337,7 @@ export class LiveRoom extends DurableObject<Env> {
     if (!seat) return;
     this.forget(ws);
     if (seat.kind === 'wait') return this.tellWaiting();
+    standUp(seat);
     if (hold) this.holds[seat.id] = { n: seat.n, kind: seat.kind, x: seat.x, z: seat.z, r: seat.r, said: seat.said, until: Date.now() + HOLD_MS };
     this.saveHolds();
     this.tell({ t: 'leave', n: seat.n });
@@ -344,6 +382,13 @@ export class LiveRoom extends DurableObject<Env> {
     if (!v?.alliance) return this.remove(seat.id, CLOSE.signedOut, 'Signed out');
     const changed = v.role !== seat.role || v.tag !== seat.tag;
     Object.assign(seat, { role: v.role, tag: v.tag, tools: v.tools });
+    // Someone who is no longer crew leaves the crew's terrace.
+    if (v.role === 'member' && onTerrace(seat.x, seat.z)) {
+      standUp(seat);
+      Object.assign(seat, { x: ARRIVE.x, z: ARRIVE.z });
+      this.tell({ t: 'sit', n: seat.n, s: -1 });
+      send(ws, { t: 'back', x: seat.x, z: seat.z, r: seat.r });
+    }
     ws.serializeAttachment(seat);
     if (!changed || seat.kind === 'wait') return;
     this.tell({ t: 'join', p: asPerson(seat) });
@@ -383,7 +428,7 @@ export class LiveRoom extends DurableObject<Env> {
   // ---- Helpers ----
   private pace(ws: WebSocket, seat: Seat, now: number) {
     let p = this.paces.get(ws);
-    if (!p) this.paces.set(ws, (p = { at: now, distance: 3, tokens: MAX_MESSAGES_PER_SECOND, strikes: 0, heard: Math.max(seat.joined, now - 1000), talk: CHAT_BURST, talked: now }));
+    if (!p) this.paces.set(ws, (p = { at: now, distance: 3, tokens: MAX_MESSAGES_PER_SECOND, strikes: 0, heard: Math.max(seat.joined, now - 1000), talk: CHAT_BURST, talked: now, dressed: 0 }));
     return p;
   }
   /** Near the daily limit everyone sends and receives half as often, instead of the room stopping. */
@@ -406,8 +451,14 @@ export class LiveRoom extends DurableObject<Env> {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
+/** Puts someone who was sitting back on their feet, beside the car or stool. */
+function standUp(seat: Seat) {
+  if (seat.sit === undefined) return;
+  const { out } = SEATS[seat.sit];
+  Object.assign(seat, { sit: undefined, x: round(out.x), z: round(out.z) });
+}
 const round = (v: number) => Math.round(v * 100) / 100;
-const asPerson = (s: Seat): Person => ({ n: s.n, name: s.name, pic: s.pic, tag: s.tag, role: s.role, seed: s.seed, x: s.x, z: s.z, r: s.r });
+const asPerson = (s: Seat): Person => ({ n: s.n, name: s.name, pic: s.pic, tag: s.tag, role: s.role, seed: s.seed, look: s.look, sit: s.sit, x: s.x, z: s.z, r: s.r });
 const send = (ws: WebSocket, m: RoomToClient) => raw(ws, JSON.stringify(m));
 function shut(ws: WebSocket, code: number, reason: string) {
   send(ws, { t: 'end', code });

@@ -1,3 +1,4 @@
+import { readLook } from '../shared/looks.ts';
 import type { Role } from '../shared/protocol.ts';
 import { securityLog, type ReadyEnv } from './env.ts';
 
@@ -15,6 +16,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS staff (id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('staff','admin')), movie INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', added_by TEXT NOT NULL, added INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS bans (code TEXT PRIMARY KEY, ending TEXT NOT NULL, reason TEXT NOT NULL, added_by TEXT NOT NULL, added INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS looks (id TEXT PRIMARY KEY, look TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 ];
 const ALLIANCES = ['Raven', 'Solaris', 'Vanaheim', 'Stormforged', 'Oath', 'Alter'];
@@ -55,15 +57,17 @@ export interface Viewer {
   matches: string[];
   alliance?: string;
   tag: string;
+  /** The character they chose, if any. */
+  look?: string;
 }
 
-interface SessionRow { hash: string; user_id: string; name: string; pic: string; mfa: number; matches: string; alliance: string | null; seen: number; expires: number; role: Role | null; movie: number | null; enabled: number | null; tag: string | null }
+interface SessionRow { hash: string; user_id: string; name: string; pic: string; mfa: number; matches: string; alliance: string | null; seen: number; expires: number; role: Role | null; movie: number | null; enabled: number | null; tag: string | null; look: string | null }
 
 /** The signed-in person behind a session code, or undefined if it has ended. */
 export async function findViewer(env: ReadyEnv, hash: string, now = Date.now()): Promise<Viewer | undefined> {
   await prepare(env.DB);
   const row = await env.DB.prepare(
-    `SELECT s.*, st.role, st.movie, a.enabled, a.tag FROM sessions s LEFT JOIN staff st ON st.id = s.user_id LEFT JOIN alliances a ON a.key = s.alliance WHERE s.hash = ?`,
+    `SELECT s.*, st.role, st.movie, a.enabled, a.tag, l.look FROM sessions s LEFT JOIN looks l ON l.id = s.user_id LEFT JOIN staff st ON st.id = s.user_id LEFT JOIN alliances a ON a.key = s.alliance WHERE s.hash = ?`,
   ).bind(hash).first<SessionRow>();
   if (!row || row.expires < now || row.seen < now - IDLE_MS) return;
   if (now - row.seen > 10 * 60_000) await env.DB.prepare(`UPDATE sessions SET seen = ? WHERE hash = ?`).bind(now, hash).run();
@@ -75,7 +79,7 @@ export async function findViewer(env: ReadyEnv, hash: string, now = Date.now()):
   return {
     hash, id: row.user_id, name: row.name, pic: row.pic, role, tools,
     movie: tools && (owner || (role === 'admin' && !!row.movie)),
-    matches: JSON.parse(row.matches), alliance, tag: row.tag ?? '',
+    matches: JSON.parse(row.matches), alliance, tag: row.tag ?? '', look: readLook(row.look) ? row.look! : undefined,
   };
 }
 
@@ -93,6 +97,9 @@ export async function ban(env: ReadyEnv, id: string, reason: string, by: string)
   ]);
 }
 
+export async function saveLook(env: ReadyEnv, id: string, look: string) {
+  await env.DB.prepare(`INSERT INTO looks (id, look) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET look = ?2`).bind(id, look).run();
+}
 export async function record(env: ReadyEnv, who: string, action: string, detail: string) {
   await env.DB.prepare(`INSERT INTO history (at, who, action, detail) VALUES (?, ?, ?, ?)`).bind(Date.now(), who, action, detail.slice(0, 200)).run();
 }
@@ -103,6 +110,7 @@ export async function tidy(env: ReadyEnv, now = Date.now()) {
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM sessions WHERE expires < ? OR seen < ?`).bind(now, now - IDLE_MS),
     env.DB.prepare(`DELETE FROM profiles WHERE seen < ?`).bind(now - KEEP_MS),
+    env.DB.prepare(`DELETE FROM looks WHERE id NOT IN (SELECT id FROM profiles)`),
     env.DB.prepare(`DELETE FROM history WHERE at < ?`).bind(now - KEEP_MS),
   ]);
   securityLog('tidied', {});

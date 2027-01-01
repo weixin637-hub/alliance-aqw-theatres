@@ -63,11 +63,11 @@ export class Tags {
     for (const n of [...this.tags.keys()]) this.remove(n);
   }
 
-  update(camera: THREE.PerspectiveCamera, top: (n: number, out: THREE.Vector3) => THREE.Vector3 | undefined, hidden?: number) {
+  update(camera: THREE.PerspectiveCamera, top: (n: number, out: THREE.Vector3) => THREE.Vector3 | undefined, hidden: (n: number) => boolean) {
     const now = performance.now();
     const list: { entry: Tag; far: number; x: number; y: number; middle: number }[] = [];
     for (const [n, entry] of this.tags) {
-      const p = n === hidden ? undefined : top(n, this.at);
+      const p = hidden(n) ? undefined : top(n, this.at);
       const far = p ? p.distanceTo(camera.position) : Infinity;
       if (!p || far > FAR) {
         entry.node.style.display = 'none';

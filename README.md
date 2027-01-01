@@ -14,8 +14,11 @@ Members of six allied Discord servers (Raven, Solaris, Vanaheim, Stormforged, Oa
 
 - **Watch together:** a host shares a browser tab, and it plays on the big screen for everyone.
 - **Text chat:** talk with emoji and GIFs in one shared box that saves nothing. Staff can delete messages and mute people.
-- **Custom avatars:** people, elves, orcs, monsters and mechs. Choosing your own look comes with the dressing room.
+- **Custom avatars:** people, elves, orcs, monsters and mechs. Talk to Sunny in the gas station's dressing room to choose yours.
 - **Your own car:** pick a type, color and theme, then park it and share it with a friend.
+- **Cars to sit in:** inside, on the hood or on the roof of any car in the lot, with nothing in the way of the movie, or on a stool at a barrel table.
+- **Full screen:** look at the screen and press F to glide into the movie, with the chat beside it.
+- **Crew terrace:** a rocky hill where staff, admins and the owner watch from eight luxury cars.
 - **Food to throw:** grab popcorn, candy or tomatoes from the snack bar and aim at anything, including the screen.
 - **Fullscreen and quality options:** each viewer chooses what suits their device and connection.
 - **Members only:** Discord sign-in confirms that each person belongs to an allied server.
@@ -49,7 +52,7 @@ npm run dev
 
 Then open <http://localhost:8787>. A pretend Discord lets you sign in as an owner, admin, staff or member without real accounts.
 
-Click **Enter the drive-in**, then move the mouse to look and use W A S D to walk. Press Enter to chat. Hold Alt to bring out the cursor for a moment, or press Esc to keep it.
+Click **Enter the drive-in**, then move the mouse to look and use W A S D to walk, with Shift to run. Press Enter to chat. Hold Alt to bring out the cursor for a moment, or press Esc to keep it.
 
 To set up your own copy on Cloudflare, follow [the setup guide](docs/SETUP.md). Security decisions are in the [threat model](docs/THREAT-MODEL.md).
 

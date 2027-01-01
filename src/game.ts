@@ -1,8 +1,5 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { CAR_REACH, carGap, CARS, SCREEN, SEATS, TERRACE, towardsScreen, type SeatKind } from '../shared/layout.ts';
 import { CLOSE, MAX_PEOPLE, MOVES_PER_SECOND, MUTES, outranks, unpackSteps, type Level, type Person, type RoomToClient } from '../shared/protocol.ts';
 import { REFUSED, setRole } from './access';
 import { SNACK_BAR } from './config';
@@ -13,17 +10,21 @@ import { Player } from './movie/player.ts';
 import { Link } from './net/socket.ts';
 import { Chat, muteName } from './ui/chat.ts';
 import { $, api, button, el, openDialog } from './ui/dom.ts';
+import { Outfitter } from './ui/outfitter.ts';
 import { movieControls } from './ui/share.ts';
 import { Tags } from './ui/tags.ts';
+import { Watch } from './ui/watch.ts';
 import { Crowd } from './world/crowd';
+import { choiceOf, dress, sunny } from './world/looks';
+import { Pacer, Picture } from './world/picture';
 import { buildWorld, type Detail } from './world/world';
 
 /** Camera stops for the speed test. The avatar stays where it is. */
 const VIEWS: View[] = [
-  { name: 'Arrive', from: [3, 2.1, 28], to: [9.5, 7, -30] },
+  { name: 'Arrive', from: [3, 2.1, 27], to: [9.5, 7, -30] },
   { name: 'Front row', from: [-5.5, 1.7, -9], to: [-1, 12.5, -40] },
-  { name: 'Snack bar', from: [12.2, 2, 11], to: [34, 5, 15.2] },
-  { name: 'Gas station', from: [13.6, 2.2, -5.5], to: [36, 5.7, -11.2] },
+  { name: 'Snack bar', from: [5, 2, 9], to: [22.5, 4.6, 16] },
+  { name: 'Gas station', from: [6.5, 2.2, -2.5], to: [27, 5.2, -7.4] },
   { name: 'Above', from: [-34, 15, 34], to: [11, 4.5, -15] },
 ];
 const TEST_SECONDS = 20;
@@ -34,6 +35,10 @@ const ENDED: Record<number, string> = {
   [CLOSE.signedOut]: 'You have been signed out. Sign in again to come back.',
   [CLOSE.removed]: 'Staff removed you from the theatre.',
 };
+
+/** Numbers for figures that aren't people in the room. */
+const SUNNY = 900;
+const STAGE = 901;
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -112,19 +117,13 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const world = buildWorld(renderer, detail);
   world.rain.visible = !calm;
-  const crowd = new Crowd(world.floorAt, full);
+  const crowd = new Crowd(world.floorAt, world.indoors, full);
   world.scene.add(crowd.group);
   const arrived = crowd.ready();
   const camera = new THREE.PerspectiveCamera(54, 1, 0.1, 1200);
 
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-  const composer = full ? new EffectComposer(renderer, target) : undefined;
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.7, 0.95);
-  if (composer) {
-    composer.addPass(new RenderPass(world.scene, camera));
-    composer.addPass(bloom);
-    composer.addPass(new OutputPass());
-  }
+  const picture = full ? new Picture(renderer, world.scene, camera) : undefined;
+  const pacer = new Pacer(renderer);
 
   // Sharpness starts at the device's own and steps down if the picture stutters.
   const sharpest = Math.min(devicePixelRatio, full ? 2 : 1.5);
@@ -134,8 +133,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight, false);
-    composer?.setPixelRatio(ratio);
-    composer?.setSize(innerWidth, innerHeight);
+    picture?.setSize(renderer.domElement.width, renderer.domElement.height);
     world.setPixelRatio(ratio);
   };
   addEventListener('resize', resize);
@@ -179,8 +177,158 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     open: (store.get('chat') ?? (pointer === 'touch' ? 'closed' : 'open')) === 'open',
     gifKey: me.gifs,
     showGifs: store.get('gifs') !== 'hidden',
-    onOpen: (open) => store.set('chat', open ? 'open' : 'closed'),
+    onOpen: (open, tall) => store.set(tall ? 'chat-beside' : 'chat', open ? 'open' : 'closed'),
   });
+
+  // ---- Sunny and the dressing room ----
+  const { seat, stage, view, turn } = world.dressing;
+  const forward = turn - Math.PI;
+  crowd.stand(SUNNY, sunny(), seat, forward, 'sit');
+  tags.add({ n: SUNNY, name: 'Sunny', pic: '', tag: 'Outfitter', role: 'member', seed: 0, x: 0, z: 0, r: 0 }, false);
+  /** Buttons for whatever is within reach. On a computer E does the first one, and 1, 2, 3 and 4 pick any. */
+  interface Deed { label: string; act: () => void }
+  let reach: Deed[] = [];
+  const prompt = el('div', { className: 'talk', hidden: true });
+  const talkToSunny = { label: 'Talk to Sunny', act: () => openOutfitter() };
+  const getOut = { label: 'Get out', act: () => void room.send({ t: 'sit', s: -1 }) };
+  const getDown = { ...getOut, label: 'Get down' };
+  const standUp = { ...getOut, label: 'Stand up' };
+  function offer(...next: Deed[]) {
+    const same = next.length === reach.length && next.every((d, i) => d.label === reach[i].label);
+    reach = next;
+    if (same) return;
+    prompt.hidden = !next.length;
+    prompt.replaceChildren(...next.map((d, i) => button(pointer === 'touch' ? d.label : `${d.label} (${i ? i + 1 : 'E'})`, () => reach[i]?.act())));
+  }
+  let greeted = -Infinity;
+  let dressing = false;
+  let steered = false;
+  const outfitter = new Outfitter({
+    preview: (look) => crowd.stand(STAGE, dress(choiceOf(look, 0), 400), stage, forward + Math.PI / 2, 'idle'),
+    wear(look) {
+      if (!room.send({ t: 'look', look })) return false;
+      crowd.change(self, look);
+      const mine = people.get(self);
+      if (mine) mine.look = look;
+      tags.speak(SUNNY, -2, 'Now that’s a look! See you at the movie.');
+      return true;
+    },
+    close: () => closeOutfitter(),
+  });
+  $('hud').append(prompt, outfitter.node);
+  function openOutfitter() {
+    if (dressing) return;
+    dressing = true;
+    steered = controls.steers;
+    controls.release(true);
+    document.body.classList.add('dressing');
+    offer();
+    const mine = people.get(self)!;
+    outfitter.open(choiceOf(mine.look, mine.seed));
+    controls.touring = true;
+    // The panel covers the right side, or the bottom of a tall phone, so the stage goes in the free part.
+    const tallScreen = innerWidth < 760;
+    const right = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(tallScreen ? 0 : -0.85);
+    const to = stage.clone().add(right).setY(stage.y + (tallScreen ? -0.5 : 0.95));
+    controls.goTo({ name: 'Stage', from: view.toArray(), to: to.toArray() }, 0.9);
+  }
+  function closeOutfitter() {
+    if (!dressing) return;
+    dressing = false;
+    outfitter.close();
+    crowd.remove(STAGE);
+    document.body.classList.remove('dressing');
+    controls.touring = false;
+    controls.stand(controls.body.x, controls.body.z, controls.yaw);
+    canvas.focus({ preventScroll: true });
+    if (steered) void controls.steer(true);
+  }
+  addEventListener('keydown', (e) => {
+    const pick = e.code === 'KeyE' ? 0 : /^Digit[1-9]$/.test(e.code) ? Number(e.code[5]) - 1 : -1;
+    if (e.repeat || !reach[pick] || controls.away || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    reach[pick].act();
+  });
+  // ---- Sitting in and on cars ----
+  const places = SEATS.map((s) => ({ at: new THREE.Vector3(s.x, s.y, s.z), out: s.out, yaw: s.turn, kind: s.kind, car: s.car, tall: s.tall }));
+  controls.onStand = () => getOut.act();
+  function seat_(n: number, s: number) {
+    const p = people.get(n);
+    if (!p) return;
+    const before = p.sit;
+    p.sit = s < 0 ? undefined : s;
+    if (s >= 0) {
+      const place = places[s];
+      crowd.settle(n, place.at, place.yaw, 'sit', place.tall);
+      if (n !== self) return clearView();
+      // Whichever way the seat points, the first look is at the movie.
+      controls.sit(place.at, place.yaw, place.kind === 'in');
+      const { x, y, z } = place.at;
+      controls.face(towardsScreen(x, z), Math.atan2(SCREEN.y - 2 - y - 1.1, Math.hypot(x - SCREEN.x, z - SCREEN.z)) * 0.75);
+    } else if (before !== undefined) {
+      const { out } = places[before];
+      crowd.rise(n, out.x, out.z);
+      if (n === self) controls.stand(out.x, out.z, controls.yaw);
+    }
+    clearView();
+  }
+  /** From inside a car, friends on its hood and roof would cover the movie, so they aren't drawn for you. */
+  function clearView() {
+    crowd.hidden.clear();
+    const mine = places[people.get(self)?.sit ?? -1];
+    if (mine?.kind !== 'in') return;
+    for (const p of people.values()) {
+      const place = places[p.sit ?? -1];
+      if (p.n !== self && place?.car === mine.car && (place.kind === 'hood' || place.kind === 'roof')) crowd.hidden.add(p.n);
+    }
+  }
+  /** The free places within reach: a stool, and one button for each kind of place on the nearest car. */
+  function seatsNearby() {
+    const { x, z } = controls.body;
+    const taken = new Set([...people.values()].map((p) => p.sit));
+    /** The free place closest to the visitor, of those that fit. */
+    const closest = (fits: (p: (typeof places)[number]) => boolean, far = Infinity) => {
+      let best = -1;
+      places.forEach((p, i) => {
+        const d = Math.hypot(p.at.x - x, p.at.z - z);
+        if (d < far && !taken.has(i) && fits(p)) [best, far] = [i, d];
+      });
+      return best;
+    };
+    const deed = (label: string, s: number): Deed[] => (s < 0 ? [] : [{ label, act: () => void room.send({ t: 'sit', s }) }]);
+    const stool = deed('Take a seat', closest((p) => p.kind === 'stool', 1.5));
+    let near = -1;
+    let gap: number = CAR_REACH;
+    CARS.forEach((c, i) => {
+      const d = c.crew && me.role === 'member' ? Infinity : carGap(c, x, z);
+      if (d < gap) [near, gap] = [i, d];
+    });
+    if (near < 0) return stool;
+    const car = CARS[near];
+    const words: Record<string, string> = { in: 'Sit inside', hood: 'On the hood', roof: 'On the roof', back: car.side ? 'On the trunk' : car.type === 'pickup' ? 'In the back' : 'Up on the back' };
+    return [...stool, ...(['in', 'hood', 'roof', 'back'] satisfies SeatKind[]).flatMap((kind) => deed(words[kind], closest((p) => p.car === near && p.kind === kind)))];
+  }
+
+  /** Sunny chats to whoever comes close. */
+  let sunnyNear = false;
+  function lookAround(now: number) {
+    const near = !dressing && !test && controls.body.y > 0.1 && controls.body.distanceTo(seat) < 3.6;
+    if (near !== sunnyNear) {
+      sunnyNear = near;
+      crowd.stand(SUNNY, sunny(), seat, forward, near ? 'chat' : 'sit');
+      if (near && now - greeted > 30_000) {
+        greeted = now;
+        tags.speak(SUNNY, -1, 'Howdy, partner! Fancy a new look?');
+      }
+    }
+    if (!dressing) {
+      const sitting = people.get(self)?.sit;
+      if (sitting !== undefined) offer(places[sitting].kind === 'in' ? getOut : places[sitting].kind === 'stool' ? standUp : getDown);
+      else if (near) offer(talkToSunny);
+      else offer(...seatsNearby());
+    }
+    if (dressing) crowd.turn(STAGE, forward + Math.PI / 2 + (calm ? 0.35 : Math.sin(now * 0.0006) * 0.75));
+  }
 
   // ---- The room ----
   function hear(m: RoomToClient) {
@@ -193,20 +341,29 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
       slow = m.slow;
       m.people.forEach((p) => meet(p));
       const mine = people.get(self)!;
-      controls.stand(mine.x, mine.z, mine.r);
+      if (mine.sit === undefined) controls.stand(mine.x, mine.z, mine.r);
     } else if (m.t === 'join') meet(m.p);
     else if (m.t === 'leave') forget(m.n);
+    else if (m.t === 'look') {
+      const p = people.get(m.n);
+      if (p) p.look = m.look;
+      crowd.change(m.n, m.look);
+    } else if (m.t === 'sit') seat_(m.n, m.s);
     else if (m.t === 'slow') slow = m.on;
     else if (m.t === 'back') {
       controls.stand(m.x, m.z, controls.yaw);
       if (me.role === 'member' && Math.hypot(m.x - SNACK_BAR.x, m.z - SNACK_BAR.z) < 13) say(REFUSED.snackBar);
+      if (me.role === 'member' && Math.hypot(m.x - TERRACE.x, m.z - TERRACE.z) < 24) say(REFUSED.terrace);
     }
     count();
   }
   function meet(p: Person) {
     people.set(p.n, p);
     const known = crowd.bodies.get(p.n);
-    if (!known) crowd.add(p.n, p.seed, p.x, p.z, p.r, p.n === self);
+    if (!known) crowd.add(p.n, p.seed, p.look, p.x, p.z, p.r, p.n === self);
+    else crowd.change(p.n, p.look);
+    if (p.sit !== undefined) seat_(p.n, p.sit);
+    else crowd.rise(p.n, p.x, p.z);
     tags.add(p, p.n === self);
     if (p.n !== self) return;
     me.role = p.role;
@@ -214,6 +371,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   }
   function forget(n: number) {
     people.delete(n);
+    crowd.hidden.delete(n);
     chat.forget(n);
     crowd.remove(n);
     tags.remove(n);
@@ -232,6 +390,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     const turned = Math.abs(yaw - told.r) > 0.35;
     const moved = Math.hypot(body.x - told.x, body.z - told.z) > 0.02;
     const gapMs = 1000 / (slow ? MOVES_PER_SECOND / 2 : MOVES_PER_SECOND);
+    if (people.get(self)?.sit !== undefined) return;
     if (now - told.at < gapMs || !(moved || turned || w !== told.w)) return;
     if (room.send({ t: 'm', x: Math.round(body.x * 100) / 100, z: Math.round(body.z * 100) / 100, r: Math.round((yaw % (Math.PI * 2)) * 1000) / 1000, w: w ? 1 : 0 })) told = { x: body.x, z: body.z, r: yaw, w, at: now };
   }
@@ -278,22 +437,26 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   controls.onSteer = (on, brief) => {
     document.body.classList.toggle('steering', on);
     if (brief) return;
-    say(on ? 'Move the mouse to look. Walk with W A S D. Press Enter to chat. Hold Alt for the cursor.' : 'Click the view to look around with the mouse.');
+    say(on ? 'Move the mouse to look. Walk with W A S D and hold Shift to run. Press Enter to chat. Hold Alt for the cursor.' : 'Click the view to look around with the mouse.');
   };
   // Someone who clicked into a window or the chat while holding Alt is still busy there.
-  controls.mayReturn = () => !document.querySelector('dialog[open]') && !document.activeElement?.closest('#chat');
+  controls.mayReturn = () => !dressing && !controls.away && !document.querySelector('dialog[open]') && !document.activeElement?.closest('#chat');
   addEventListener('keydown', (e) => e.code === 'Escape' && controls.release());
   const tools = $('tools');
   const drawTools = () => tools.replaceChildren(...[button('Menu', openMenu)]);
   drawTools();
 
-  function openMenu() {
-    controls.release();
-    const quality = el('select', { id: 'my-quality' }, ...[['auto', 'Auto'], ['h', 'High (720p)'], ['l', 'Low (480p)']].map(([value, label]) => el('option', { value, textContent: label, selected: player.choice === value })));
+  function qualityPicker(id: string) {
+    const quality = el('select', { id, attrs: { 'aria-label': 'Movie quality, for you' } }, ...[['auto', 'Auto'], ['h', 'High (720p)'], ['l', 'Low (480p)']].map(([value, label]) => el('option', { value, textContent: label, selected: player.choice === value })));
     quality.onchange = () => {
       player.choose(quality.value as 'auto');
       store.set('quality', quality.value);
     };
+    return quality;
+  }
+  function openMenu() {
+    controls.release();
+    const quality = qualityPicker('my-quality');
     const others = [...people.values()].filter((p) => p.n !== self).sort((a, b) => a.name.localeCompare(b.name));
     const danger = button('Delete my data', () => {
       if (danger.dataset.sure) return void api('delete-me', {}).catch((e: Error) => say(e.message));
@@ -347,6 +510,22 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   const savedQuality = store.get('quality');
   if (savedQuality === 'h' || savedQuality === 'l') player.choose(savedQuality);
 
+  const watch = new Watch({
+    camera,
+    controls,
+    picture: () => screenSource() ?? world.film,
+    quality: () => (player.state.show === 'live' && !host.live ? qualityPicker('watch-quality') : undefined),
+    mayShow: () => !dressing && !test && !document.querySelector('dialog[open]') && !world.indoors(controls.body.x, controls.body.z),
+    chat: (beside) => chat.beside(beside ? (store.get('chat-beside') ?? (pointer === 'touch' && innerWidth > innerHeight ? 'closed' : 'open')) === 'open' : undefined),
+    writing: () => chat.busy,
+    calm,
+    touch: pointer === 'touch',
+    done(steer) {
+      canvas.focus({ preventScroll: true });
+      if (steer) void controls.steer(true);
+    },
+  });
+
   // ---- Speed test: tours every viewpoint and reports the frame rate ----
   const result = $('result');
   let test: { times: number[]; elapsed: number; stop: number; yaw: number } | undefined;
@@ -354,6 +533,14 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     result.hidden = true;
     controls.touring = true;
     test = { times: [], elapsed: 0, stop: -1, yaw: controls.yaw };
+  }
+  /** The graphics chip this browser draws with. Laptops often have a weak and a strong one. */
+  function chip() {
+    const gl = renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    // Browsers wrap it, as in “ANGLE (Maker, Name (0x1234) Direct3D11 …)”.
+    return (/^ANGLE \([^,]*, (.+?)(?: \(0x| Direct3D|, |\)$)/.exec(name)?.[1] ?? name).slice(0, 80);
   }
   function finishTest(times: number[], yaw: number) {
     test = undefined;
@@ -366,7 +553,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     const close = button('Close', () => (result.hidden = true));
     result.replaceChildren(
       el('h2', { textContent: pass ? 'Passed: smooth on this device' : 'Not smooth enough yet' }),
-      el('p', { textContent: `Average ${Math.round(average)} frames a second, ${Math.round(low)} in the slowest moments. The goal is ${TARGET_FPS}. Detail: ${detail}, sharpness ${Math.round((ratio / sharpest) * 100)}%, ${people.size} people here.` }),
+      el('p', { textContent: `Average ${Math.round(average)} frames a second, ${Math.round(low)} in the slowest moments. The goal is ${TARGET_FPS}. Detail: ${detail}, sharpness ${Math.round((ratio / sharpest) * 100)}%, ${people.size} ${people.size === 1 ? 'person' : 'people'} here. Graphics chip: ${chip()}.` }),
       close,
     );
     result.hidden = false;
@@ -382,7 +569,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     o.frustumCulled = false;
   });
   world.update(5, 0.016);
-  if (composer) composer.render(0.016);
+  if (picture) picture.render();
   else renderer.render(world.scene, camera);
   culled.forEach((o) => (o.frustumCulled = true));
 
@@ -395,6 +582,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   let sharpnessChanged = false;
   let fps = 0;
   renderer.setAnimationLoop((now) => {
+    if (!pacer.ready(now)) return;
     const rawMs = now - last;
     last = now;
     // The first frame's clock can start before ours did, so never count backwards.
@@ -419,6 +607,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     }
     controls.update(dt);
     if (!test) report(now);
+    lookAround(now);
     crowd.hideOwn = controls.firstPerson;
     crowd.placeOwn(self, controls.body, controls.yaw, controls.touring ? 0 : controls.pace);
     crowd.update(now, dt, camera.position);
@@ -427,9 +616,14 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     turnedAway = refused;
     world.show(screenSource(), player.state.show === 'back' && !host.live ? 'Back soon' : '');
     world.update(time, dt);
-    if (composer) composer.render(dt);
+    watch.update(now);
+    // Nothing of the world shows behind the full picture, so let the graphics card rest.
+    if (watch.covered) return;
+    world.near(camera.position, dt);
+    if (picture) picture.render();
     else renderer.render(world.scene, camera);
-    tags.update(camera, (n, out) => crowd.top(n, out), controls.firstPerson ? self : undefined);
+    pacer.sent(now);
+    tags.update(camera, (n, out) => crowd.top(n, out), (n) => (n === self && controls.firstPerson) || crowd.hidden.has(n));
 
     frames++;
     if (now - since >= 1000) {
@@ -437,21 +631,21 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
       const steady = now - since < 2000; // ignore time spent in a background tab
       frames = 0;
       since = now;
-      slowChecks = steady && fps < 40 ? slowChecks + 1 : 0;
+      slowChecks = steady && fps < 45 ? slowChecks + 1 : 0;
       if (slowChecks >= 2) {
         slowChecks = 0;
         if (ratio > Math.max(0.8, sharpest * 0.5)) {
           ratio = Math.max(0.8, sharpest * 0.5, ratio * 0.82);
           sharpnessChanged = true;
-        } else bloom.enabled = false;
+        } else picture?.setSamples(2);
       }
     }
   });
 
-  if (pointer === 'touch') say('Drag to look. Use the circle to walk. Pinch to zoom.');
+  if (pointer === 'touch') say('Drag to look. Use the circle to walk, and push it to the edge to run. Pinch to zoom.');
   else void controls.steer();
   // Only on this computer: lets tests look inside.
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) Object.assign(window, { debug: { renderer, world, camera, controls, crowd, people, player, host, room, tags, measured, chat, VIEWS, me, fps: () => fps, self: () => self } });
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) Object.assign(window, { debug: { picture, pacer, renderer, world, camera, controls, crowd, people, player, host, room, tags, measured, chat, watch, VIEWS, me, fps: () => fps, self: () => self } });
 
   return {
     hear,
@@ -462,6 +656,8 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
       player.link.stop();
       room.stop();
       tags.clear();
+      closeOutfitter();
+      watch.close();
       controls.release();
       document.querySelectorAll('dialog').forEach((d) => (d as HTMLDialogElement).close());
       $('world').hidden = $('hud').hidden = true;

@@ -27,7 +27,8 @@ interface Around {
   gifKey?: string;
   showGifs: boolean;
   open: boolean;
-  onOpen(open: boolean): void;
+  /** Someone opened or hid the box. `tall` is the one beside the full-screen movie. */
+  onOpen(open: boolean, tall: boolean): void;
 }
 interface Line { node: HTMLLIElement; said: Said; own: boolean; gif?: GifView; /** The same person, even after a reconnection gives out new places. */ seed?: number }
 
@@ -43,6 +44,8 @@ export class Chat {
   /** Sent, but not back from the room yet. The room answers in order. */
   private waiting: string[] = [];
   private steered = false;
+  /** How the small box was left, while the tall one stands beside the full-screen movie. */
+  private small?: boolean;
   /** Keep showing the newest message, until someone scrolls up. */
   private following = true;
   private noteTimer = 0;
@@ -308,8 +311,23 @@ export class Chat {
   private get isOpen() {
     return this.box.classList.contains('open');
   }
+  /** True while someone is writing or choosing something in the box. */
+  get busy() {
+    return this.box.contains(document.activeElement);
+  }
+  /** Moves the box beside the full-screen movie, open or hidden, or with nothing given, back to its corner. */
+  beside(open?: boolean) {
+    if (open === undefined ? this.small === undefined : this.small !== undefined) return;
+    const next = open ?? this.small!;
+    if (this.busy) (document.activeElement as HTMLElement).blur();
+    this.small = open === undefined ? undefined : this.isOpen;
+    this.set(next);
+  }
   private show(open: boolean, write = false) {
-    if (open !== this.isOpen) this.around.onOpen(open);
+    if (open !== this.isOpen) this.around.onOpen(open, this.small !== undefined);
+    this.set(open, write);
+  }
+  private set(open: boolean, write = false) {
     this.box.classList.toggle('open', open);
     document.body.classList.toggle('chatting', open);
     this.opener.hidden = open;

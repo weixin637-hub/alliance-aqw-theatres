@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { terraceHeight } from '../../shared/layout.ts';
 import { groundHeight } from './land';
 import { lerp, loft, matrixOf, merge, noise, paint, place, rng } from './util';
 
@@ -96,7 +97,7 @@ function bladesToGeometry(pos: number[], col: number[]) {
   return geo;
 }
 
-function palm(full: boolean, seed: number, fronds: number, leaflets: number) {
+export function palm(full: boolean, seed: number, fronds: number, leaflets: number) {
   const rand = rng(seed);
   const tall = lerp(8.5, 11.5, rand());
   const lean = lerp(0.4, 1.9, rand());
@@ -172,6 +173,73 @@ function joshua(seed: number, spikes: number) {
   return merge([...parts, bladesToGeometry(pos, col)]);
 }
 
+/** A flat-topped desert tree: forked grey branches under wide green cushions. */
+export function umbrellaTree(seed: number, full: boolean) {
+  const rand = rng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const bark = [new THREE.Color('#3a2d3c'), new THREE.Color('#6d5a62')];
+  const low = new THREE.Color('#2f5a3c');
+  const high = new THREE.Color('#8fb04a');
+  const limb = (from: THREE.Vector3, to: THREE.Vector3, r: number, tip: number) => parts.push(stem([from, from.clone().lerp(to, 0.5).add(V((rand() - 0.5) * 0.25, 0.12, (rand() - 0.5) * 0.25)), to], (t) => lerp(r, tip, t), (t) => bark[0].clone().lerp(bark[1], t), { around: 7, steps: 7 }));
+  const cushion = (at: THREE.Vector3, r: number) => {
+    const g = new THREE.SphereGeometry(1, full ? 18 : 12, full ? 9 : 6);
+    const p = g.getAttribute('position');
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const v = V(p.getX(i), p.getY(i), p.getZ(i));
+      const k = 1 + noise(v.x * 2.4 + at.x, v.y * 2, v.z * 2.4 + at.z) * 0.34;
+      p.setXYZ(i, at.x + v.x * r * k, at.y + (v.y > 0 ? v.y * 0.34 : v.y * 0.13) * r * k, at.z + v.z * r * k);
+      low.clone().lerp(high, Math.max(0, Math.min(1, v.y * 0.8 + 0.25 + noise(v.x * 6, v.z * 6, at.x) * 0.5))).toArray(col, i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    parts.push(g);
+  };
+  const fork = V(0.1, 1.1, 0);
+  limb(V(0, -0.3, 0), fork, 0.24, 0.19);
+  const arms = 6;
+  for (let i = 0; i < arms; i++) {
+    const a = (i / arms) * Math.PI * 2 + rand() * 0.5;
+    const out = i === 0 ? 0.35 : lerp(1.1, 1.9, rand());
+    const top = V(Math.cos(a) * out, lerp(3.3, 4.3, rand()), Math.sin(a) * out);
+    limb(fork, top, 0.13, 0.05);
+    cushion(top, lerp(0.95, 1.5, rand()));
+  }
+  return merge(parts);
+}
+
+/** Tall flower spikes, coral or violet, over a cushion of narrow leaves. */
+export function bloom(seed: number, full: boolean) {
+  const rand = rng(seed);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const petals = (seed % 2 ? ['#ff6f52', '#ff9a6b', '#e8445a'] : ['#b06ad8', '#e07ab8', '#7d6ae0']).map((c) => new THREE.Color(c));
+  const leafA = new THREE.Color('#244f4a');
+  const leafB = new THREE.Color('#6f9c62');
+  for (let i = 0; i < (full ? 44 : 26); i++) {
+    const a = i * 2.39996;
+    const d = V(Math.cos(a), lerp(1.5, 0.35, i / 44), Math.sin(a)).normalize();
+    blade(pos, col, V(Math.cos(a) * 0.1, 0, Math.sin(a) * 0.1), d.multiplyScalar(lerp(0.55, 0.95, rand())), V(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(0.035), 0.08, leafA, leafB);
+  }
+  for (let s = 0; s < 9; s++) {
+    const a = s * 2.39996;
+    const r = 0.12 + rand() * 0.42;
+    const tall = lerp(0.95, 1.75, rand());
+    const root = V(Math.cos(a) * r, 0.1, Math.sin(a) * r);
+    const tip = V(Math.cos(a) * r * 1.35, tall, Math.sin(a) * r * 1.35);
+    blade(pos, col, root, tip, V(0.012, 0, 0.012), 0, leafA, leafB);
+    const n = full ? 30 : 16;
+    for (let i = 0; i < n; i++) {
+      const t = lerp(0.42, 1, i / n);
+      const b = i * 2.39996;
+      const at = root.clone().lerp(tip, t);
+      const size = lerp(0.13, 0.035, (t - 0.42) / 0.58);
+      blade(pos, col, at, at.clone().add(V(Math.cos(b) * size, size * 0.5, Math.sin(b) * size)), V(-Math.sin(b), 0, Math.cos(b)).multiplyScalar(size * 0.4), 0.01, petals[s % 3], petals[(s + 1) % 3]);
+    }
+  }
+  return bladesToGeometry(pos, col);
+}
+
 function agave(seed: number) {
   const rand = rng(seed);
   const pos: number[] = [];
@@ -188,7 +256,7 @@ function agave(seed: number) {
   return bladesToGeometry(pos, col);
 }
 
-function tuft(seed: number) {
+export function tuft(seed: number) {
   const rand = rng(seed);
   const pos: number[] = [];
   const col: number[] = [];
@@ -213,7 +281,7 @@ interface Spot { x: number; z: number; s: number; turn: number; sink?: number }
 function scatter(geo: THREE.BufferGeometry, mat: THREE.Material, spots: Spot[], shadow: boolean, tint?: (i: number) => THREE.Color) {
   const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
   spots.forEach((p, i) => {
-    mesh.setMatrixAt(i, matrixOf({ at: [p.x, groundHeight(p.x, p.z) - (p.sink ?? 0), p.z], turn: [0, p.turn, 0], scale: p.s }));
+    mesh.setMatrixAt(i, matrixOf({ at: [p.x, groundHeight(p.x, p.z) + terraceHeight(p.x, p.z) - (p.sink ?? 0), p.z], turn: [0, p.turn, 0], scale: p.s }));
     if (tint) mesh.setColorAt(i, tint(i));
   });
   mesh.castShadow = shadow;
@@ -230,8 +298,8 @@ export function makePlants(full: boolean, keepClear: (x: number, z: number) => b
 
   // Hand-placed plants frame the main views; the rest are scattered.
   group.add(
-    scatter(palm(full, 1, full ? 30 : 22, full ? 34 : 22), mat, [spot(-22, -37, 1.25), spot(21, -43, 1.3), spot(50, -18, 1.1), spot(-40, 8, 1.1)], true),
-    scatter(palm(full, 7, full ? 28 : 20, full ? 34 : 22), mat, [spot(-27, -41, 1.05), spot(25.5, -38, 1), spot(42.5, 9.5, 1.1), spot(-37, 13, 0.9)], true),
+    scatter(palm(full, 1, full ? 30 : 22, full ? 34 : 22), mat, [spot(-22, -37, 1.25), spot(21, -43, 1.3), spot(43.5, -17, 1.1), spot(-57, -12, 1.1)], true),
+    scatter(palm(full, 7, full ? 28 : 20, full ? 34 : 22), mat, [spot(-27, -41, 1.05), spot(25.5, -38, 1), spot(36, 10, 1.1), spot(-55, 24, 0.9)], true),
   );
   const ring = (count: number, r0: number, r1: number, size: [number, number], sink = 0) => {
     const list: Spot[] = [];
@@ -246,10 +314,10 @@ export function makePlants(full: boolean, keepClear: (x: number, z: number) => b
   };
   const many = full ? 1 : 0.5;
   group.add(
-    scatter(saguaro(3, full), mat, [spot(-17, -35.5, 0.95), spot(24, -30, 1.05), spot(-35, -14, 1.1), ...ring(8 * many, 50, 95, [0.7, 1.2])], true),
-    scatter(saguaro(12, full), mat, [spot(-31, -29, 0.8), spot(18, -34.5, 0.72), spot(49, 1, 1.15), ...ring(8 * many, 50, 100, [0.7, 1.2])], true),
-    scatter(joshua(5, full ? 90 : 46), mat, [spot(-32, -5, 1.15), spot(36, -36, 1.2), spot(-44, 22, 1.2), ...ring(6 * many, 52, 90, [0.8, 1.35])], true),
-    scatter(barrelCluster(2, full), mat, [spot(-20, -30, 1.3), spot(22.5, -31, 1.2), spot(-31, 2, 1.1), spot(25, -25.5, 1), spot(13, 29, 1.1), ...ring(8 * many, 44, 70, [0.8, 1.3])], false),
+    scatter(saguaro(3, full), mat, [spot(-17, -35.5, 0.95), spot(24, -30, 1.05), spot(-30, -21, 1.1), ...ring(8 * many, 50, 95, [0.7, 1.2])], true),
+    scatter(saguaro(12, full), mat, [spot(-31, -29, 0.8), spot(18, -34.5, 0.72), spot(43, -2, 1.15), ...ring(8 * many, 50, 100, [0.7, 1.2])], true),
+    scatter(joshua(5, full ? 90 : 46), mat, [spot(-38, -23, 1.15), spot(36, -36, 1.2), spot(-46, 31, 1.2), ...ring(6 * many, 52, 90, [0.8, 1.35])], true),
+    scatter(barrelCluster(2, full), mat, [spot(-20, -30, 1.3), spot(22.5, -31, 1.2), spot(-22.5, -15, 1.1), spot(25, -25.5, 1), spot(14, 31, 1.1), ...ring(8 * many, 44, 70, [0.8, 1.3])], false),
   );
   const planter: Spot[] = Array.from({ length: 19 }, (_, i) => ({ x: -14 + i * 1.55, z: -36.8, s: 1 + rand() * 0.5, turn: rand() * 6, sink: -0.9 }));
   group.add(scatter(agave(4), mat, [...planter, ...ring(Math.round(46 * many), 34, 80, [0.8, 1.7])], false));

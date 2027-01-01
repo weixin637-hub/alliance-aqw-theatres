@@ -4,7 +4,7 @@ export const SITE_NAME = 'Alliance AQW Theatres';
 export const SIGN_NAME = 'Alliance';
 export const SIGN_TAGLINE = 'DRIVE-IN THEATRE';
 
-export { ARRIVE, BOOTH, GAS_STATION, SCREEN, SNACK_BAR, WALK_RADIUS, WALK_SPEED } from '../shared/layout.ts';
+export { ARRIVE, GAS_STATION, PROJECTOR, RUN_SPEED, SCREEN, SNACK_BAR, WALK_RADIUS, WALK_SPEED } from '../shared/layout.ts';
 /** Direction of the last daylight. */
 export const SUNSET = [0.62, 0.02, -0.78] as const;
 export const EYE_HEIGHT = 1.7;

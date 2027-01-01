@@ -12,21 +12,25 @@ export function groundHeight(x: number, z: number) {
   return out * (fbm(x * 0.022, z * 0.022) * 9 + 2.2);
 }
 
+const rose = new THREE.Color(C.sandRose);
+const lilac = new THREE.Color(C.sandLilac);
+const deep = new THREE.Color(C.sandDeep);
+/** The sand's own color at a spot, so separate pieces of ground match. */
+export function sandColor(x: number, z: number, out: THREE.Color) {
+  out.copy(lilac).lerp(rose, clamp01(fbm(x * 0.03, z * 0.03, 4) * 1.6 + 0.5));
+  return out.lerp(deep, clamp01(fbm(x * 0.07, z * 0.07, 9) * 1.5 + 0.2) * 0.6);
+}
+
 export function makeGround(segments: number, grain: THREE.Texture, movie: THREE.Texture) {
   const geo = new THREE.PlaneGeometry(420, 420, segments, segments).rotateX(-Math.PI / 2);
   const p = geo.getAttribute('position');
   const colors = new Float32Array(p.count * 3);
-  const rose = new THREE.Color(C.sandRose);
-  const lilac = new THREE.Color(C.sandLilac);
-  const deep = new THREE.Color(C.sandDeep);
   const c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i);
     const z = p.getZ(i);
     p.setY(i, groundHeight(x, z));
-    c.copy(lilac).lerp(rose, clamp01(fbm(x * 0.03, z * 0.03, 4) * 1.6 + 0.5));
-    c.lerp(deep, clamp01(fbm(x * 0.07, z * 0.07, 9) * 1.5 + 0.2) * 0.6);
-    c.toArray(colors, i * 3);
+    sandColor(x, z, c).toArray(colors, i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
@@ -67,7 +71,7 @@ export function makeGround(segments: number, grain: THREE.Texture, movie: THREE.
         float fine = texture2D(uGrain, vW.xz * 0.47).r;
         float sand = texture2D(uGrain, vW.zx * 2.3).r;
         float tracks = texture2D(uGrain, vec2(length(vW.xz - uScreenPos.xz) * 0.55, atan(vW.x, vW.z - uScreenPos.z) * 1.6)).r;
-        float lot = 1.0 - smoothstep(44.0, 66.0, length(vW.xz));
+        float lot = (1.0 - smoothstep(44.0, 66.0, length(vW.xz))) * (1.0 - smoothstep(0.03, 0.35, vW.y));
         float wet = smoothstep(0.53, 0.585, big * 0.74 + mid * 0.26) * lot;
         float rim = smoothstep(0.455, 0.545, big * 0.74 + mid * 0.26) * lot;
         diffuseColor.rgb *= 0.30 + 0.48 * fine + 0.30 * mid + 0.62 * sand;
@@ -91,7 +95,7 @@ export function makeGround(segments: number, grain: THREE.Texture, movie: THREE.
           vec2 inside = smoothstep(-soft, soft, uv) * smoothstep(-soft, soft, 1.0 - uv);
           vec3 pic = textureLod(uMovie, clamp(uv, 0.02, 0.98), mix(5.0, 1.0, wet)).rgb;
           pic = mix(pic, pow(pic, vec3(2.2)), uIsVideo);
-          refl = mix(refl, pic * 0.8, inside.x * inside.y * step(0.0, t) * (1.0 - smoothstep(25.0, 29.0, vW.x)));
+          refl = mix(refl, pic * 0.8, inside.x * inside.y * step(0.0, t) * (1.0 - smoothstep(18.0, 22.0, vW.x)));
         }
         outgoingLight = mix(outgoingLight, refl, clamp(fres * mix(0.20 * lot, 1.0, wet), 0.0, 0.92));
         #include <opaque_fragment>`,
@@ -244,9 +248,9 @@ function archGeometry(detail: number) {
   return geo;
 }
 
-export function makeCliffs(detail: number, grain: THREE.Texture) {
-  const group = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, bumpMap: grain, bumpScale: 5 });
+/** Grainy layered rock. `bump` is how deep the grain looks. */
+export function rockMaterial(grain: THREE.Texture, bump = 5) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, bumpMap: grain, bumpScale: bump });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain };
     shader.vertexShader = shader.vertexShader
@@ -263,6 +267,12 @@ export function makeCliffs(detail: number, grain: THREE.Texture) {
         diffuseColor.rgb *= 0.14 + 0.60 * g1 + 0.55 * g2 + 0.50 * g3;`,
       );
   };
+  return mat;
+}
+
+export function makeCliffs(detail: number, grain: THREE.Texture) {
+  const group = new THREE.Group();
+  const mat = rockMaterial(grain);
   const mesas: Mesa[] = [
     // The long wall behind and left of the screen.
     { x: -62, z: -104, rx: 62, rz: 30, h: 50, seed: 2, turn: 0.28 },

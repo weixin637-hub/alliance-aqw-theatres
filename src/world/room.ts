@@ -20,6 +20,7 @@ export interface Building {
   doors: Door[];
   /** Covered areas, where rain must not fall. */
   roofs: Block[];
+  tick?: (time: number) => void;
 }
 
 /** Move a block from a building's own coordinates into the world. */
@@ -138,6 +139,27 @@ export function poster(w: number, h: number, draw: (g: CanvasRenderingContext2D,
   const mat = new THREE.MeshBasicMaterial({ map: canvasTexture(W, H, (g) => draw(g, W, H)) });
   mat.color.setScalar(brightness);
   return new THREE.Mesh(place(new THREE.PlaneGeometry(w, h), p), mat);
+}
+
+/** A rounded rectangle as a flat shape. */
+function rounded<T extends THREE.Path>(s: T, w: number, h: number, r: number) {
+  s.moveTo(-w / 2 + r, -h / 2);
+  s.lineTo(w / 2 - r, -h / 2);
+  s.absarc(w / 2 - r, -h / 2 + r, r, -Math.PI / 2, 0, false);
+  s.lineTo(w / 2, h / 2 - r);
+  s.absarc(w / 2 - r, h / 2 - r, r, 0, Math.PI / 2, false);
+  s.lineTo(-w / 2 + r, h / 2);
+  s.absarc(-w / 2 + r, h / 2 - r, r, Math.PI / 2, Math.PI, false);
+  s.lineTo(-w / 2, -h / 2 + r);
+  s.absarc(-w / 2 + r, -h / 2 + r, r, Math.PI, Math.PI * 1.5, false);
+  s.closePath();
+  return s;
+}
+/** A picture frame with rounded corners, facing +Z. */
+export function frame(w: number, h: number, edge: number, depth: number, r: number, color: string, bevel = 0.04) {
+  const s = rounded(new THREE.Shape(), w + edge * 2, h + edge * 2, r + edge);
+  s.holes.push(rounded(new THREE.Path(), w, h, r));
+  return paint(new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 10 }).translate(0, 0, -depth / 2), color);
 }
 
 export function glassPane(w: number, h: number, p: Placement) {

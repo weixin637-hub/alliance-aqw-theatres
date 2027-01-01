@@ -125,7 +125,7 @@ def picture(name, source, size):
 rigs, clips = {}, {}
 LIBRARY = find('Unreal-Godot/UAL1_Standard.glb')
 rigs['library'] = rig_of(LIBRARY)
-clips['library'] = moves(LIBRARY, {'Idle_Loop': 'idle', 'Walk_Loop': 'walk', 'Jog_Fwd_Loop': 'jog', 'Sitting_Idle_Loop': 'sit'})
+clips['library'] = moves(LIBRARY, {'Idle_Loop': 'idle', 'Walk_Loop': 'walk', 'Jog_Fwd_Loop': 'jog', 'Sprint_Loop': 'run', 'Sitting_Idle_Loop': 'sit', 'Sitting_Talking_Loop': 'chat'})
 ARMS = ('lowerarm', 'hand', 'index', 'middle', 'pinky', 'ring', 'thumb')
 for g, Name, neck in (('m', 'Male', 1.40), ('f', 'Female', 1.34)):
     body = find(f'Godot - UE/{Name}.glb')
@@ -158,6 +158,13 @@ for o in ('Peasant', 'Ranger'):
     picture(o.lower() + '_o', f'T_{o}_ORM', 512)
 for name, source, size in (('m_hair', 'T_Hair_1_BaseColor', 512), ('f_hair', 'T_Hair_2_BaseColor', 512), ('wild_hair', 'T_FantasyHair_BaseColor_1', 512)):
     picture(name, source, size)
+    # Hair becomes light grey, so any color can be laid over it.
+    grey = np.asarray(Image.open(f'{OUT}pictures/{name}.webp').convert('L')).astype(float)
+    middle = np.percentile(grey, 90 if name == 'wild_hair' else 50)
+    grey = np.clip((grey / middle) ** (0.6 if name == 'wild_hair' else 1.3) * 205, 0, 255).astype('u1')
+    Image.fromarray(grey).convert('RGB').save(f'{OUT}pictures/{name}.webp', quality=84, method=6)
+# The colors of our own pieces, in the order of NOON in extras.mjs.
+Image.fromarray(np.repeat(np.repeat(np.array([[[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in json.load(open('scripts/avatars/noon.json'))]], 'u1'), 32, 0), 32, 1)).save(OUT + 'pictures/noon.webp', lossless=True)
 
 WEAPONS = ('Imp_Mace', 'Puglin_Stick', 'Hellwarden_Sword', 'Skeleton_Axe', 'Skeleton_Sword', 'Tidebreaker_Anchor')
 for Name in ('Imp', 'Puglin', 'Lycan', 'Skeleton_A', 'Skeleton_B', 'Hellwarden', 'Tidebreaker'):
