@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
+import { ARRIVE, CARS, CREW_GATE, fromTerrace, onPath, SEATS } from '../shared/layout.ts';
 import { packPiece, unpackSteps } from '../shared/protocol.ts';
 import { Client, pause, SITE } from '../scripts/client.mjs';
 import { makeSessions } from '../scripts/load-test.mjs';
@@ -208,6 +209,108 @@ await check('a member cannot walk into the snack bar; staff can', async () => {
   assert.equal(staff, false);
 });
 const said = (text) => (m) => m.t === 'say' && m.text === text;
+await check('a member cannot get onto the crew terrace or into its cars; staff can, one person a seat', async () => {
+  /** Walks there step by step, as a browser would, and says whether the room turned them back. */
+  const walk = async (live, from, stops) => {
+    let { x, z } = from;
+    for (const to of stops) {
+      while (Math.hypot(to.x - x, to.z - z) > 0.3) {
+        const d = Math.hypot(to.x - x, to.z - z);
+        const s = Math.min(d, 1);
+        x += ((to.x - x) / d) * s;
+        z += ((to.z - z) / d) * s;
+        live.say({ t: 'm', x, z, r: 0, w: 1 });
+        await pause(195);
+        if (live.got.some((m) => m.t === 'back')) return true;
+      }
+    }
+    return false;
+  };
+  const path = (far) => { const p = onPath(far); return fromTerrace(p.x, p.z); };
+  const route = [path(CREW_GATE + 5), path(9.6), fromTerrace(8.9, -1.2), fromTerrace(4.4, -1.2), fromTerrace(4.4, -4.5)];
+  const [ml, sl, al] = await Promise.all([['raven', 'raven'], ['staff', 'solaris'], ['admin', 'raven']].map(async (p) => (await as(...p)).open('/live')));
+  const [mi, si, ai] = await Promise.all([ml, sl, al].map((l) => l.until(isIn)));
+  const seatOf = (car, kind, k = 0) => SEATS.map((s, i) => ({ ...s, i })).filter((s) => s.car === car && s.kind === kind)[k].i;
+  const [inside, hood] = [seatOf(2, 'in', 1), seatOf(2, 'hood', 1)];
+  // Nobody can sit from across the lot.
+  sl.say({ t: 'sit', s: inside });
+  assert.equal((await sl.until((m) => m.t === 'sit')).s, -1);
+  sl.got.length = 0;
+  const [memberBack, staffBack, adminBack] = await Promise.all([walk(ml, mi.people[0], route), walk(sl, si.people[0], route), walk(al, ai.people[0], route)]);
+  assert.deepEqual([memberBack, staffBack, adminBack], [true, false, false]);
+  ml.say({ t: 'sit', s: inside });
+  await pause(200);
+  assert.ok(!sl.got.some((m) => m.t === 'sit'));
+  sl.say({ t: 'sit', s: inside });
+  assert.deepEqual(await ml.until((m) => m.t === 'sit'), { t: 'sit', n: si.n, s: inside });
+  // The seat is taken, so the admin takes the hood.
+  al.say({ t: 'sit', s: inside });
+  assert.equal((await al.until((m) => m.t === 'sit' && m.n === ai.n)).s, -1);
+  al.say({ t: 'sit', s: hood });
+  await ml.until((m) => m.t === 'sit' && m.n === ai.n && m.s === hood);
+  // Sitting people don't slide about, and newcomers see them seated.
+  sl.say({ t: 'm', x: 0, z: 0, r: 0, w: 1 });
+  const late = (await as('oath', 'oath')).open('/live');
+  const seen = (await late.until(isIn)).people.find((p) => p.n === si.n);
+  assert.equal(seen.sit, inside);
+  assert.ok(Math.abs(seen.x - SEATS[inside].x) < 0.02);
+  sl.say({ t: 'sit', s: -1 });
+  await ml.until((m) => m.t === 'sit' && m.n === si.n && m.s === -1);
+  // Losing the role while up there brings someone back down.
+  await owner.api('admin/unstaff', { id: PEOPLE.admin.id });
+  const down = await al.until((m) => m.t === 'back');
+  assert.ok(Math.hypot(down.x - ARRIVE.x, down.z - ARRIVE.z) < 1);
+  await owner.api('admin/staff', { id: PEOPLE.admin.id, role: 'admin', movie: true, note: 'Movie Admin' });
+  // Cars in the parking lot are for everyone: a member walks up to one and climbs on its hood.
+  const row = CARS.findIndex((c) => !c.crew && c.z > 2);
+  const spot = seatOf(row, 'hood');
+  const here = late.got.find(isIn) ?? { people: [] };
+  const from = here.people?.find((p) => p.n === here.n) ?? ARRIVE;
+  const side = SEATS[spot].out;
+  assert.equal(await walk(late, from, [{ x: side.x, z: 14 }, side]), false);
+  late.say({ t: 'sit', s: spot });
+  const { n: me } = await late.until((m) => m.t === 'sit' && m.s === spot);
+  // Stools are for everyone too, but only from nearby.
+  late.got.length = 0;
+  late.say({ t: 'sit', s: -1 });
+  await late.until((m) => m.t === 'sit' && m.n === me && m.s === -1);
+  const stool = SEATS.findIndex((s) => s.kind === 'stool');
+  late.got.length = 0;
+  late.say({ t: 'sit', s: stool });
+  assert.equal((await late.until((m) => m.t === 'sit')).s, -1);
+  assert.equal(await walk(late, side, [SEATS[stool].out]), false);
+  late.say({ t: 'sit', s: stool });
+  await ml.until((m) => m.t === 'sit' && m.s === stool);
+  await Promise.all([ml, sl, al, late].map((l) => l.bye()));
+});
+await check('a new character shows for everyone, is remembered, and goes with “Delete my data”', async () => {
+  const c = await as('raven', 'raven');
+  const [a, b] = [c.open('/live'), (await as('oath', 'oath')).open('/live')];
+  const { n, people } = await a.until(isIn);
+  await b.until(isIn);
+  assert.equal(people[0].look, undefined);
+  a.say({ t: 'look', look: 'dragon.1' });
+  a.say({ t: 'look', look: 'human.f.9.ranger.1.0.0' });
+  await pause(200);
+  assert.ok(!b.got.some((m) => m.t === 'look'));
+  a.say({ t: 'look', look: 'mike.5', n: 0 });
+  assert.deepEqual(await b.until((m) => m.t === 'look'), { t: 'look', n, look: 'mike.5' });
+  // Changing again at once is refused, and the answer says what everyone still sees.
+  a.say({ t: 'look', look: 'imp.2' });
+  await a.until((m) => m.t === 'look' && m.look === 'mike.5' && a.got.filter((x) => x.t === 'look').length === 2);
+  assert.equal(b.got.filter((m) => m.t === 'look').length, 1);
+  await pause(1600);
+  a.say({ t: 'look', look: 'elf.f.2.ranger.3.1.4' });
+  await b.until((m) => m.t === 'look' && m.look === 'elf.f.2.ranger.3.1.4');
+  await a.bye();
+  const back = c.open('/live');
+  assert.equal((await back.until(isIn)).people[0].look, 'elf.f.2.ranger.3.1.4');
+  await back.bye();
+  await c.api('delete-me', {});
+  const fresh = (await as('raven', 'raven')).open('/live');
+  assert.equal((await fresh.until(isIn)).people[0].look, undefined);
+  await Promise.all([fresh.bye(), b.bye()]);
+});
 await check('a chat message reaches everyone clean, under the real name, and newcomers see no old ones', async () => {
   const [a, b] = [(await as('raven', 'raven')).open('/live'), (await as('oath', 'oath')).open('/live')];
   const { n } = await a.until(isIn);

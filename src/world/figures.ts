@@ -10,11 +10,14 @@ import type { Piece } from './looks';
  * of which move to show. Files come from scripts/avatars.
  */
 export interface Move { at: number; count: number; seconds: number; stride?: number }
-interface Rig { bones: number; rows: number; moves: Record<'idle' | 'walk' | 'jog', Move> & { sit?: Move }; tall: number; data: Span }
+interface Rig { bones: number; rows: number; moves: Record<'idle' | 'walk' | 'jog', Move> & { run?: Move; sit: Move; chat?: Move }; tall: number; /** Height while sitting, where it isn't the usual share. */ seated?: number; data: Span }
 type Span = [at: number, length: number];
 interface Part { count: number; p: Span; n: Span; u: Span; j: Span; w: Span; levels: Span[] }
 interface Head { reach: number; fps: number; rigs: Record<string, Rig>; parts: Record<string, Part>; pics: Record<string, Span> }
 interface Pack { head: Head; data: ArrayBuffer; start: number; poses: Record<string, THREE.DataTexture>; pics: Map<string, THREE.Texture> }
+
+/** Everyone in the room, plus Sunny and the trial figure in the dressing room. */
+const MOST = MAX_PEOPLE + 2;
 
 interface Batch { mesh: THREE.InstancedMesh; move: THREE.InstancedBufferAttribute; n: number }
 
@@ -63,16 +66,16 @@ export class Figures {
     for (const b of this.batches.values()) b.n = 0;
   }
   /** Adds one piece of one person. `level` 0 is the finest. */
-  put(piece: Piece, rigPack: string, rig: string, level: number, at: THREE.Matrix4, a: number, b: number, mix: number) {
+  put(piece: Piece, rigPack: string, rig: string, level: number, at: THREE.Matrix4, a: number, b: number, mix: number, indoors: boolean) {
     const pack = this.packs.get(piece.pack);
     if (!pack || !this.packs.has(rigPack)) return void this.load(pack ? rigPack : piece.pack);
     const id = `${piece.part} ${piece.pic} ${level}`;
     let batch = this.batches.get(id);
     if (!batch) this.batches.set(id, (batch = this.make(pack, piece, this.packs.get(rigPack)!.poses[rig], rig, level)));
-    if (batch.n >= MAX_PEOPLE) return;
+    if (batch.n >= MOST) return;
     batch.mesh.setMatrixAt(batch.n, at);
     batch.mesh.setColorAt(batch.n, this.color.set(piece.tint ?? '#fff'));
-    batch.move.setXYZ(batch.n++, a, b, mix);
+    batch.move.setXYZW(batch.n++, a, b, mix, indoors ? 1 : 0);
   }
   /** Sends this frame's people to the graphics card. */
   finish() {
@@ -95,9 +98,9 @@ export class Figures {
     geo.setAttribute('joint', new THREE.BufferAttribute(view(Uint8Array, part.j), 4));
     geo.setAttribute('weight', new THREE.BufferAttribute(view(Uint8Array, part.w), 4, true));
     geo.setIndex(new THREE.BufferAttribute(view(Uint16Array, part.levels[level]), 1));
-    const move = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEOPLE * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    const move = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('move', move);
-    const mesh = new THREE.InstancedMesh(geo, this.material(pack, piece, poses, rig), MAX_PEOPLE);
+    const mesh = new THREE.InstancedMesh(geo, this.material(pack, piece, poses, rig), MOST);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
@@ -106,7 +109,7 @@ export class Figures {
   }
 
   private material(pack: Pack, piece: Piece, poses: THREE.Texture, rig: string) {
-    const id = `${rig} ${piece.pic} ${piece.part.endsWith('_brows')}`;
+    const id = `${rig} ${piece.pic} ${piece.part.endsWith('_brows')} ${piece.light}`;
     let mat = this.materials.get(id) as THREE.MeshStandardMaterial | undefined;
     if (mat) return mat;
     const pic = (name: string | undefined, color = false) => (name ? this.picture(pack, name, color) : null);
@@ -131,7 +134,8 @@ export class Figures {
           uniform highp sampler2D poses;
           attribute vec4 joint;
           attribute vec4 weight;
-          attribute vec3 move;
+          attribute vec4 move;
+          varying float vIndoors;
           mat4 boneAt(float bone, float row) {
             int x = int(bone) * 3, y = int(row);
             return transpose(mat4(texelFetch(poses, ivec2(x, y), 0), texelFetch(poses, ivec2(x + 1, y), 0), texelFetch(poses, ivec2(x + 2, y), 0), vec4(0., 0., 0., 1.)));
@@ -143,10 +147,13 @@ export class Figures {
             if (weight.w > 0.) m += boneAt(joint.w, row) * weight.w;
             return m;
           }`)
-        .replace('#include <beginnormal_vertex>', 'mat4 pose = poseAt(move.x) * (1. - move.z) + poseAt(move.y) * move.z; vec3 objectNormal = mat3(pose) * normal;')
+        .replace('#include <beginnormal_vertex>', 'mat4 pose = poseAt(move.x) * (1. - move.z) + poseAt(move.y) * move.z; vIndoors = move.w; vec3 objectNormal = mat3(pose) * normal;')
         .replace('#include <begin_vertex>', `vec3 transformed = (pose * vec4(position * ${pack.head.reach.toFixed(1)}, 1.)).xyz;`);
-      // A little of each color shines by itself, so people still read at dusk.
-      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.13;');
+      // A little of each color shines by itself, so people still read at dusk. Inside the
+      // buildings, whose lamps are painted into the walls, the same trick stands in for them.
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vIndoors;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(vec3(0.13), vec3(0.62, 0.47, 0.36) * (0.72 + 0.28 * normal.y), vIndoors);');
     };
     mat.customProgramCacheKey = () => 'figures';
     this.materials.set(id, mat);

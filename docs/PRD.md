@@ -79,6 +79,7 @@ Movie control is its own switch, so an admin can manage servers without being ab
 | Walk, sit, customize, throw food | Yes | Yes | Yes | Yes | Yes |
 | Go inside the gas station shop | Yes | Yes | Yes | Yes | Yes |
 | Go inside the snack bar | – | Yes | Yes | Yes | Yes |
+| Go up to the crew terrace and sit in its cars | – | Yes | Yes | Yes | Yes |
 | Choose own movie quality | Yes | Yes | Yes | Yes | Yes |
 | Use the 8 staff places | – | Yes | Yes | Yes | Yes |
 | Write in chat, delete own messages | Yes | Yes | Yes | Yes | Yes |
@@ -151,21 +152,24 @@ People enter with Discord only, and the server decides who fits before anything 
 
 ## The drive-in world
 
-The world is one 3D desert scene at dusk that everyone shares, with six places to visit and the movie screen visible from the parking lot.
+The world is one 3D desert scene at dusk that everyone shares, with seven places to visit and the movie screen visible from the parking lot.
 
 | Place | What people do there |
 | --- | --- |
 | Entrance gate | Arrive and see a short controls guide |
-| Parking lot and screen | Watch standing or seated in a car |
-| Dressing room | Change face, hair, outfit and accessories |
+| Parking lot and screen | Watch standing, or sitting in, on or up on any parked car |
+| Dressing room | Inside the gas station, through the right-hand door. Talk to Sunny to change your character |
 | Snack bar | Order popcorn, candy, junk food, or fruit and vegetables at the counter. Staff, admins and the owner can also go inside through the staff door |
-| Gas station | Beside the snack bar. Walk past the pumps and go inside the shop, which is open to everyone. Its design will change over time |
+| Gas station | Beside the snack bar. Art Deco building with two islands of pumps in front, under a canopy with a glowing amber ceiling. The left door leads to the shop and the right one to the dressing room; an arch joins them. Open to everyone |
+| Crew terrace | Across the lot from the gas station. A rocky hill whose sandy sides slope up gradually between worn ledges, with eight luxury open-top cars on its flat top facing the movie. A gentle path leads up, through a neon gate and a velvet rope that sinks for staff, admins and the owner |
 | Garage | Choose and customize a car |
 
 ### Look and feel
 
 The owner’s reference pictures set the mood: a purple dusk sky, red cliffs, palms and cacti, light rain, a huge glowing screen and rows of colorful retro cars. The result should feel close to them, but it will show less fine detail than a full PC game.
 
+- **Smooth on weak graphics chips.** Many laptops have a weak and a strong chip, and browsers may pick the weak one. The site learns how fast the chip is and hands it frames at an even pace, draws the glow in few small steps, and lowers sharpness when frames come too slowly. “Test speed” in the menu tours the map and names the chip in use. Target: at least 30 frames a second in the slowest moments.
+- **Short walks.** The gas station and the snack bar stand right beside the parked cars. From an average car, either one is about 6 seconds away walking and 3 to 4 running.
 - **Original design.** The layout, buildings, signs, screen frame, cars and characters are our own. Nothing is copied or extracted from the game in the pictures, whose [fan-work guidelines](https://wutheringwaves.kurogames.com/p/en/produce.html) leave out games and software.
 - **Lighting is baked.** Shadows and glow are worked out in advance and saved into the scene, which keeps phones fast. The movie screen’s light on the ground is the one effect that changes live.
 - **Simplified on purpose:** wet-ground reflections, grass and rock detail.
@@ -175,15 +179,20 @@ The owner’s reference pictures set the mood: a purple dusk sky, red cliffs, pa
 ### Avatars and name tags
 
 - **Editor options for the first release:** 6 skin tones, 8 facial expressions, 10 hairstyles, a free hair-color picker, 12 outfits with color choices, and 12 accessories such as glasses, hats and headphones.
-- **Characters** are ready-made models by Quaternius, chosen because the first block-shaped avatars looked clunky: humans, elves and orcs, who share outfits, plus 7 monsters in 3 colors and 4 mechs in 5 colors, who don't wear outfits. Until the dressing room exists, each account gets one automatically and keeps it.
+- **Characters** are ready-made models by Quaternius, chosen because the first block-shaped avatars looked clunky: humans, elves and orcs, who share outfits, plus 7 monsters in 3 colors and 4 mechs in 5 colors, who don't wear outfits. Until someone visits the dressing room, they get one automatically and keep it.
 - **What the packs allow today:** 2 outfit styles for each build in 3 colors, 6 hairstyles in any color, and no expressions. The options above need more packs or our own pieces.
 - **Files that may not be shared** (elves, orcs, monsters) are locked before they enter the public repository, and unlocked during the build. See `avatars/README.md`.
 - **Speed:** each kind of character is a separate small file (0.2 to 1.7 MB) that loads only when someone in the room uses it. Every character has three detail levels, and weaker devices use the lighter ones with smaller pictures.
 - Expressions can also be changed anywhere from a quick menu, without visiting the dressing room.
 - **Name tag above each head:** Discord profile picture, then display name, then clan server name underneath. Staff and admins get a small badge.
 - In a crowd, the nearest 20 people show full tags and the rest show only a picture. Tapping anyone shows their full tag.
+- The **crew terrace** has eight cars in three models of our own design, with no real badges or copied shapes: the Vesper (a low wedge supercar), the Comet (a flowing grand tourer) and the Regent (a stately long-nosed cabriolet). Each has two seats.
+- The crew’s cars work like every other car (see Cars), but only the crew can use them. Every kind of character can sit; mechs fold up, and large ones shrink a little to fit under a roof.
+- **Sunny** runs the dressing room, sitting on the ledge of a giant old television with a slowly turning ring of stars and horseshoes. Sunny is our own character: a model from the free packs with a hat, bandana, star and belt made for this site, and pink hair.
+- Coming close shows “Talk to Sunny” (E on a computer), and Sunny waves hello once. The camera turns to a small stage where each choice appears at once. Nobody else sees it until the person presses “Wear this”; then everyone does, within a second.
+- The server accepts only characters that exist, and at most one change every 1.5 seconds. The list of what exists is in `shared/looks.ts`.
 - Looks are saved to the account and return on the next visit.
-- Giants are shrunk to about 2 meters so nobody blocks the movie. Mechs have no sitting movement yet, which matters once cars have seats.
+- Giants are shrunk to about 2 meters so nobody blocks the movie.
 
 ### Text chat
 
@@ -219,7 +228,16 @@ Everyone inside shares one chat box, in the lower right corner. On a computer, E
 
 ### Cars
 
-- The lot has 30 bays with 2 seats each, so all 58 people can sit.
+- The lot has 30 bays: 19 hold cars, 6 hold a table with stools, and 5 are empty. Cars and stools have far more than 58 places between them, so everyone can sit.
+- **Some cars stand sideways**, pointing left or right, so people can sit along the hood, the edge of the roof or the trunk with their body towards the movie. Whichever way a seat points, the first look is at the screen.
+- **Barrel tables** stand between the cars: a blue barrel under an inlaid sunburst top, with drinks and three stools each. The snack bar’s tables, and the stools along its counter, follow the same design in its own cream, turquoise and coral. Anyone can sit on any stool (E, or “Take a seat”).
+- **The projector** stands behind the back row: a reel-to-reel film projector about nine meters tall, in turquoise enamel and brass on a wooden tripod that people can walk under. Its reels turn, film runs through its rollers, and its beam ends at the screen. Film cans lie by its back leg.
+- **Rain** is light. Within about 10 meters of a person, each drop that lands leaves a tiny ripple ring and a few hopping droplets, on the sand and on cars, tables and roofs. Nothing splashes indoors or under the canopies. Rain and splashes are off for anyone whose device asks for less motion.
+- **Goods on display** fill all three rooms, each with its own printed label. The gas station shop has glass-door coolers, snack shelves with price tags, a hot food counter, magazines and crates of fruit and vegetables. The outfitters have a full clothes rail, hats, boots, bags and two dressed shop dummies. The snack bar has a popcorn machine, a soda fountain, hot food, sweets and produce. Every brand is made up for this site, and there is no alcohol, tobacco or weapons. The goods are decoration until the food milestone, and are not drawn from far away.
+- **Anyone can use any car in the lot.** Standing beside one shows a button for each free kind of place: inside, on the hood, and on the roof, or up on the back of an open car. A pickup also has a straw bale in its bed. On a computer E takes the first and the number keys take the others. E, a walking key or the joystick gets off. One person a place.
+- **Nothing blocks the movie from inside.** Windows and roofs are see-through from the seats, though the car looks complete from outside, and people on your own car’s hood or roof are hidden from you.
+- **Interiors** are detailed up close: a digital cockpit with a street map and light lines (Vesper), round dials and vents (Comet), quilted cream leather with wood and twin screens (Regent), and chrome 1950s dashboards with a glowing radio in the lot’s cars. None carry real brands.
+- Six designs of our own: a finned convertible, a two-tone coupe and a pickup in the lot; the Vesper, Comet and Regent on the crew’s hill. Cars close to you are drawn in full detail and far ones more simply.
 - Claiming an empty bay parks that person’s own car there. A friend can take the second seat.
 - Options: 6 car types (classic convertible, pickup, van, mini, sports, retro sedan), a free color picker, and 6 themes (plain, flames, galaxy, floral, neon, racing).
 - People can sit or stand at any time. Standing lets them walk around while the movie keeps playing.
@@ -270,16 +288,19 @@ Looking at the movie screen brings up a small “Fullscreen” button. If it isn
 - **Looking at the screen** means at least half of the screen is in the person’s camera view, whether standing or seated.
 - **Looking away** means the camera turns away or the person walks off, so the screen is out of view for at least 2 seconds. This stops small movements from resetting the button.
 - Looking back shows the button again with a fresh 3 minutes. The time is one setting, so it can be changed after testing.
-- The button is small and slightly see-through, but its touch area is still 44 × 44 pixels. It fades in and out and never pauses or covers the movie’s own controls.
-- It sits in the lower corner of the movie screen.
-- Fullscreen shows only the movie, at the same shared moment, plus the viewer’s quality choice. Name tags, food and the map are hidden.
+- The button is small and slightly see-through, but its touch area is still 44 × 44 pixels. It fades in and out and never pauses the movie.
+- It sits just under the lower corner of the movie screen, so it never covers the picture. On a computer the F key does the same.
+- Pressing it glides the view slowly towards the screen until the picture fills the display, and leaving glides back to the same spot or seat. People who prefer less motion get a plain fade.
+- Fullscreen shows the movie, at the same shared moment, with the chat beside it and the viewer’s quality choice. Name tags, food and the map are hidden.
+- The chat is the same box with the same look and messages, grown to the full height on the right. The movie makes room for it, so nothing is covered. “Hide” gives the movie the whole display; new messages then float over it for a few seconds, and the site remembers the choice. On a phone held upright the chat sits under the movie, and on one held sideways it starts hidden.
+- Esc while writing only stops the writing; the movie stays.
 - The avatar stays where it is, and others can still see it and throw food at it.
 - Esc, the phone’s back gesture or an “Exit” button returns to the map. The Fullscreen button then shows again with a fresh 3 minutes.
 - Some phones, iPhones in particular, may not allow true fullscreen for a web page. There the movie fills the browser window instead. Test this in milestone 3.
 
 ### Phones and tablets
 
-- Move with a thumb joystick or by tapping a spot, and drag elsewhere to look around. Large buttons for sit, throw and expressions sit under the other thumb. On a computer: WASD or arrow keys, and moving the mouse turns the view without holding a button. Browsers need one click first, so “Enter the drive-in” gives the mouse to the view. Holding Alt brings the cursor out until it is let go, and Esc brings it back for good.
+- Move with a thumb joystick, pushed to its edge to run, or by tapping a spot, and drag elsewhere to look around. Large buttons for sit, throw and expressions sit under the other thumb. On a computer: WASD or arrow keys to walk, Shift to run, and moving the mouse turns the view without holding a button. Browsers need one click first, so “Enter the drive-in” gives the mouse to the view. Holding Alt brings the cursor out until it is let go, and Esc brings it back for good.
 - Works in portrait and landscape. A “Watch” view enlarges the movie but keeps a strip of the world visible, unlike fullscreen, which hides the world.
 - Buttons are at least 44 × 44 pixels and avoid the notch and home bar.
 - Weaker phones automatically get the light version, with fewer decorations and shorter effects.
@@ -466,7 +487,8 @@ Milestone 3 is the first public release. If the movie relay fails its test in mi
 - [ ] Name tags show picture, display name and clan name, including names with emoji and non-English letters.
 - [ ] A chat message with emoji reaches everyone inside within 1 second, and newcomers don’t see older ones.
 - [ ] A muted person can’t write, even after leaving and coming back. A member who sends fake delete, clear or mute commands is refused, and it is logged.
-- [ ] A member cannot walk into the snack bar, even by sending fake positions from the browser console. Staff, admins and the owner can.
+- [ ] A member cannot walk into the snack bar or onto the crew terrace, or take a seat in its cars, even by sending fake messages from the browser console. Staff, admins and the owner can.
+- [ ] Two people cannot sit in the same seat, and someone who loses their crew role while on the terrace is put back at the entrance.
 - [ ] Avatar, food, seating and car changes appear to everyone within 1 second.
 - [ ] When the host pauses, plays or skips, every viewer sees it within 8 seconds, and viewers stay within 2 seconds of each other.
 - [ ] Everything works by touch on an iPhone, an Android phone and a tablet.

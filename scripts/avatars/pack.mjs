@@ -6,13 +6,16 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
-import { lock, readOrMakeKey } from './lock.mjs';
+import { noonOutfit } from './extras.mjs';
+import { fold, intoSeat } from './fold.mjs';
+import { greet } from './greet.mjs';
+import { lock, readOrMakeKey, unlock } from './lock.mjs';
 
 const WORK = 'models/work/';
 const { rigs, parts, clips } = JSON.parse(fs.readFileSync(`${WORK}work.json`, 'utf8'));
 const raw = fs.readFileSync(`${WORK}work.bin`);
 const buffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length);
-const read = ([at, n, kind]) => new { f: Float32Array, b: Uint8Array, i: Uint32Array }[kind](buffer, at, n);
+const read = ([at, n, kind]) => (typeof at !== 'number' ? at : new { f: Float32Array, b: Uint8Array, i: Uint32Array }[kind](buffer, at, n));
 await MeshoptSimplifier.ready;
 
 /** Moves are stored this many times a second; the graphics card fills in the rest. */
@@ -28,7 +31,7 @@ const two = (names) => ['m', 'f'].flatMap((g) => names.map((n) => `${g}_${n}`));
 const beast = (n, t = n) => ({ locked: true, rigs: [n], parts: [`${n}_body`], pics: new RegExp(`^${t}(_n|[123](_[oe])?)$`) });
 const mech = (n) => ({ rigs: [n], parts: [`${n}_body`], pics: new RegExp(`^${n}[1-5]$`) });
 const PACKS = {
-  people: { rigs: ['m', 'f'], parts: [...two(['head', 'eyes', 'brows', 'hair', 'peasant', 'ranger', 'hood']), 'm_arms'], pics: /^([mf]_(skin.*|hair)|eye|(peasant|ranger).*)$/ },
+  people: { rigs: ['m', 'f'], parts: [...two(['head', 'eyes', 'brows', 'hair', 'peasant', 'ranger', 'hood']), 'm_arms', 'f_noon'], pics: /^([mf]_(skin.*|hair)|eye|noon|(peasant|ranger).*)$/ },
   elf: { locked: true, rigs: [], parts: [...two(['elf_head', 'elf_eyes', 'elf_hair']), 'm_elf_arms'], pics: /^([mf]_elf\d|eye_elf|wild_hair)$/ },
   orc: { locked: true, rigs: [], parts: [...two(['orc_head', 'orc_eyes', 'orc_hair']), 'm_orc_arms'], pics: /^([mf]_orc\d|eye_orc|wild_hair)$/ },
   imp: beast('imp'), puglin: beast('puglin'), lycan: beast('lycan'), hellwarden: beast('hellwarden'), tidebreaker: beast('tidebreaker'),
@@ -101,7 +104,7 @@ function frames(name, me, move) {
       library.joints[u].matrixWorld.decompose(sp, sq, ss);
       const turned = sq.clone().multiply(library.rest[u].q.clone().invert());
       // The library's standing pose glares at the floor, so let the head look up again.
-      if (move === 'idle' && (bone === 'Head' || bone === 'neck_01')) turned.slerp(new THREE.Quaternion(), 0.6);
+      if (['idle', 'sit'].includes(move) && (bone === 'Head' || bone === 'neck_01')) turned.slerp(new THREE.Quaternion(), 0.6);
       Q[i] = turned.multiply(me.rest[i].q);
       if (bone === 'pelvis' || q < 0) P[i] = sp.clone().sub(library.rest[u].p).multiplyScalar(grow).add(me.rest[i].p);
       else P[i] = me.rest[i].p.clone().sub(me.rest[q].p).applyQuaternion(me.rest[q].q.clone().invert()).applyQuaternion(Q[q]).add(P[q]);
@@ -130,36 +133,56 @@ function strideOf(me, move) {
 
 function bakeRig(name, bodyPart, out) {
   const me = build(rigs[name]);
-  const moves = Object.fromEntries(['idle', 'walk', 'jog', 'sit'].map((m) => [m, frames(name, me, m)]).filter(([, v]) => v));
+  const moves = Object.fromEntries(['idle', 'walk', 'jog', 'run', 'sit'].map((m) => [m, frames(name, me, m)]).filter(([, v]) => v));
+  // Sunny, who has this body, says hello to people who come close.
+  if (name === 'f') moves.chat = greet(me, moves.sit, FPS);
   // Height and floor level of the standing pose.
   const p = read(parts[bodyPart].p), j = read(parts[bodyPart].j), w = read(parts[bodyPart].w);
-  const bones = moves.idle.poses[0].map((m, i) => m.clone().multiply(me.inverse[i]));
-  const v = new THREE.Vector3(), sum = new THREE.Vector3();
+  /** Calls back with every corner of the body in one pose, and the bone that moves it most. */
+  const corners = (pose, each) => {
+    const bones = pose.map((m, i) => m.clone().multiply(me.inverse[i]));
+    const v = new THREE.Vector3(), sum = new THREE.Vector3();
+    for (let i = 0; i < p.length / 3; i++) {
+      let most = 0;
+      sum.set(0, 0, 0);
+      for (let k = 0; k < 4; k++) {
+        if (w[i * 4 + k] > w[i * 4 + most]) most = k;
+        if (w[i * 4 + k]) sum.addScaledVector(v.fromArray(p, i * 3).applyMatrix4(bones[j[i * 4 + k]]), w[i * 4 + k]);
+      }
+      each(sum, me.names[j[i * 4 + most]]);
+    }
+  };
   let low = Infinity, high = -Infinity;
-  for (let i = 0; i < p.length / 3; i++) {
-    sum.set(0, 0, 0);
-    for (let k = 0; k < 4; k++) if (w[i * 4 + k]) sum.addScaledVector(v.fromArray(p, i * 3).applyMatrix4(bones[j[i * 4 + k]]), w[i * 4 + k]);
-    low = Math.min(low, sum.y);
-    high = Math.max(high, sum.y);
-  }
+  corners(moves.idle.poses[0], (c) => {
+    low = Math.min(low, c.y);
+    high = Math.max(high, c.y);
+  });
   const grow = TALL[name] ? TALL[name] / (high - low) : (SHRINK[name] ?? 1);
   const fit = new THREE.Matrix4().makeScale(grow, grow, grow);
   if (TALL[name]) fit.multiply(new THREE.Matrix4().makeTranslation(0, -low, 0));
+  // Mechs get their sitting move here, folded from the standing one.
+  let seated;
+  if (TALL[name]) {
+    const poses = moves.idle.poses.map((pose) => fold(pose, me.names, me.up));
+    seated = intoSeat((each) => corners(poses[0], (c, bone) => each(c.applyMatrix4(fit), bone)));
+    moves.sit = { ...moves.idle, poses };
+  }
   // Mechs are stored at their own huge size, so bring the shape down and let the bones bring it back.
   const shape = TALL[name] ? 0.25 : 1;
   const numbers = [];
   const index = {};
   let at = 0;
   for (const [m, move] of Object.entries(moves)) {
-    index[m] = { at, count: move.count, seconds: +move.seconds.toFixed(3), ...(m === 'walk' || m === 'jog' ? { stride: +(strideOf(me, move) * grow).toFixed(3) } : {}) };
+    index[m] = { at, count: move.count, seconds: +move.seconds.toFixed(3), ...(m === 'walk' || m === 'jog' || m === 'run' ? { stride: +(strideOf(me, move) * grow).toFixed(3) } : {}) };
     at += move.count;
+    const where = m === 'sit' && seated ? seated.place.clone().multiply(fit) : fit;
     for (const pose of move.poses) pose.forEach((b, i) => {
-      const e = fit.clone().multiply(b).multiply(me.inverse[i]).multiply(new THREE.Matrix4().makeScale(1 / shape, 1 / shape, 1 / shape)).elements;
+      const e = where.clone().multiply(b).multiply(me.inverse[i]).multiply(new THREE.Matrix4().makeScale(1 / shape, 1 / shape, 1 / shape)).elements;
       numbers.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]);
     });
   }
   const half = Uint16Array.from(numbers, (x) => THREE.DataUtils.toHalfFloat(x));
-  return { shape, info: { bones: me.names.length, rows: at, moves: index, tall: +((high - (TALL[name] ? low : 0)) * grow).toFixed(2), data: out(half) } };
+  return { shape, info: { bones: me.names.length, rows: at, moves: index, tall: +((high - (TALL[name] ? low : 0)) * grow).toFixed(2), ...(seated ? { seated: +seated.tall.toFixed(2) } : {}), data: out(half) } };
 }
 
 // ---- Shapes ----
@@ -197,9 +220,10 @@ function bakePart(name, shape, out) {
   return { count, p: out(P), n: out(N), u: out(U), j: out(J), w: out(W), levels: levels.map((l) => out(Uint16Array.from(l, (i) => used.get(i)))) };
 }
 
+// ---- Our own clothes ----
+parts.f_noon = Object.fromEntries(Object.entries(noonOutfit(build(rigs.f).names)).map(([k, v]) => [k, [v]]));
+
 // ---- One file per kind of character ----
-fs.rmSync('avatars/open', { recursive: true, force: true });
-fs.rmSync('avatars/locked', { recursive: true, force: true });
 fs.mkdirSync('avatars/open', { recursive: true });
 fs.mkdirSync('avatars/locked', { recursive: true });
 const key = readOrMakeKey();
@@ -230,7 +254,10 @@ for (const [name, want] of Object.entries(PACKS)) {
   const length = Buffer.alloc(4);
   length.writeUInt32LE(text.length + pad.length);
   const file = zlib.gzipSync(Buffer.concat([length, text, pad, ...chunks]), { level: 9 });
-  if (want.locked) fs.writeFileSync(`avatars/locked/${name}.lock`, lock(file, key));
+  const locked = `avatars/locked/${name}.lock`;
+  // Locking twice gives different files, so leave an unchanged character alone.
+  const same = want.locked && fs.existsSync(locked) && unlock(fs.readFileSync(locked), key).equals(file);
+  if (want.locked) same || fs.writeFileSync(locked, lock(file, key));
   else fs.writeFileSync(`avatars/open/${name}.pack`, file);
   const tris = (level) => Object.values(head.parts).map((p) => p.levels[level][1] / 3).reduce((a, b) => a + b, 0);
   console.log(`${want.locked ? 'locked' : 'open  '} ${name.padEnd(12)} ${(file.length / 1e6).toFixed(2)} MB, triangles ${[0, 1, 2].map(tris).join(' / ')}, ${Object.entries(head.rigs).map(([r, i]) => `${r} ${i.tall} m, strides ${i.moves.walk.stride} and ${i.moves.jog.stride} m in ${i.moves.walk.seconds} and ${i.moves.jog.seconds} s`).join('; ')}`);

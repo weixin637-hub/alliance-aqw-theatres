@@ -248,6 +248,60 @@ legend { padding: 0 6px; font-weight: 700; }
 #chat:not(.open) .gif img { zoom: 0.6; }
 .opener { border-color: transparent; background: var(--neon); font-weight: 700; text-shadow: 0 1px 3px rgb(20 12 40 / 0.9); }
 
+/* ---- Sunny's dressing room ---- */
+.talk { position: fixed; left: 50%; bottom: 74px; translate: -50% 0; z-index: 4; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: max-content; max-width: calc(100vw - 28px); }
+.talk[hidden] { display: none; }
+.talk button { border-color: #ffb04e; background: rgb(25 18 46 / 0.86); font-size: 19px; }
+
+/* ---- Watching in full screen ---- */
+.watch { position: fixed; left: 0; top: 0; z-index: 3; display: flex; align-items: center; gap: 9px; background: rgb(25 18 46 / 0.6); transition: opacity 0.5s, visibility 0s; }
+.watch.off { opacity: 0; visibility: hidden; transition: opacity 0.5s, visibility 0s 0.5s; }
+.watch i { width: 17px; height: 13px; border: 2px solid currentcolor; mask: conic-gradient(#000 0 0) 0 0 / 6px 5px no-repeat, conic-gradient(#000 0 0) 100% 0 / 6px 5px no-repeat, conic-gradient(#000 0 0) 0 100% / 6px 5px no-repeat, conic-gradient(#000 0 0) 100% 100% / 6px 5px no-repeat; }
+.watching #tags, .watching #hud > :not(#chat, .opener) { opacity: 0; visibility: hidden; transition: opacity 0.5s, visibility 0s 0.5s; }
+.watching:not(.cinema) :is(#chat, .opener) { visibility: hidden; }
+#watch-veil { position: fixed; inset: 0; z-index: 8; background: #000; opacity: 0; visibility: hidden; transition: opacity 0.65s, visibility 0s 0.65s; }
+#watch-veil.on { opacity: 1; visibility: visible; transition: opacity 0.65s; }
+/* The player itself comes to the front. Moving it in the page would pause the movie. */
+.movie-source.filling { left: 0; top: 0; z-index: 9; width: 100%; height: 100%; object-fit: contain; opacity: 1; transition: width 0.35s, height 0.35s; animation: appear 0.65s; }
+.movie-source.fading { opacity: 0; transition: opacity 0.55s; }
+@keyframes appear { from { opacity: 0; } }
+#watch-bar { position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); translate: -50% 0; z-index: 10; display: flex; gap: 8px; opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0s 0.4s; }
+#watch-bar.on { opacity: 1; visibility: visible; transition: opacity 0.4s; }
+#watch-bar button { background: rgb(25 18 46 / 0.86); }
+#watch-bar select { width: auto; }
+.watching.settled { cursor: none; }
+/* The same chat box, grown to the full height beside the movie. The picture makes room, so nothing is covered. */
+.cinema { --chat: clamp(290px, 24vw, 430px); --edge-gap: 14px; }
+.cinema :is(#chat, .opener) { z-index: 11; animation: appear 0.65s; }
+.cinema #chat.open { top: max(var(--edge-gap), env(safe-area-inset-top)); bottom: calc(var(--keyboard, 0px) + max(var(--edge-gap), env(safe-area-inset-bottom))); left: auto; right: max(var(--edge-gap), env(safe-area-inset-right)); width: var(--chat); max-height: none; }
+.cinema #chat.open .picker { flex: 0 1 46%; }
+.cinema.chatting .movie-source.filling { width: calc(100% - var(--chat) - var(--edge-gap) * 2 - env(safe-area-inset-right)); }
+.cinema.chatting #watch-bar { left: calc((100% - var(--chat) - var(--edge-gap) * 2 - env(safe-area-inset-right)) / 2); }
+.cinema .opener { transition: opacity 0.4s; }
+.cinema.settled .opener:not(:focus-visible) { opacity: 0; }
+/* A phone held upright: the movie on top and the chat below it. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .cinema.chatting { --picture: calc(56.25vw + env(safe-area-inset-top)); }
+  .cinema #chat.open { top: calc(var(--picture) + 8px); left: 8px; right: 8px; bottom: calc(var(--keyboard, 0px) + max(8px, env(safe-area-inset-bottom))); width: auto; }
+  .cinema.chatting .movie-source.filling { top: env(safe-area-inset-top); width: 100%; height: 56.25vw; }
+  .cinema.chatting #watch-bar { left: 50%; bottom: auto; top: calc(var(--picture) - 54px); }
+}
+#outfitter { position: fixed; top: 50%; right: max(18px, env(safe-area-inset-right)); translate: 0 -50%; z-index: 6; display: flex; flex-direction: column; width: 372px; max-height: min(88dvh, 760px); padding: 4px 6px 6px 18px; border: 2px solid #ffb04e; border-radius: 12px; background: rgb(33 20 34 / 0.94); }
+#outfitter header { display: flex; align-items: center; justify-content: space-between; }
+#outfitter h2 { font: 400 29px 'Oleo Script', cursive; color: #ffcf8a; }
+#outfitter h3 { margin: 10px 0 5px; font-size: 16px; color: #ffcf8a; }
+#outfitter .small { padding-right: 12px; }
+#outfitter .options { flex: 1; min-height: 0; margin-top: 4px; padding: 0 10px 6px 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(248 234 214 / 0.4) transparent; }
+#outfitter .answers { display: flex; flex-wrap: wrap; gap: 6px; }
+#outfitter .answers button { padding: 0 13px; background: rgb(248 234 214 / 0.08); }
+#outfitter .answers button[aria-checked='true'] { border-color: #ffb04e; background: #ffb04e; color: var(--ink); }
+#outfitter .swatch { width: 44px; padding: 0; background: var(--color) !important; border: 3px solid rgb(20 13 30 / 0.9); box-shadow: 0 0 0 1px var(--edge); }
+#outfitter .swatch[aria-checked='true'] { box-shadow: 0 0 0 3px #fff2d8; }
+#outfitter .row { margin: 10px 12px 10px 0; }
+#outfitter .row .main { flex: 1; }
+#outfitter .note:empty { display: none; }
+.dressing :is(#chat, .opener, #hint, #stick, #tags) { visibility: hidden; }
+
 /* ---- Name tags ---- */
 #tags { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .tag { position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 7px; padding: 4px 11px 4px 4px; border-radius: 22px; background: rgb(25 18 46 / 0.8); transform-origin: 50% 100%; white-space: nowrap; pointer-events: auto; cursor: default; }
@@ -302,6 +356,9 @@ html:has(.paper) { overflow: auto; }
   .touch.chatting #hint { bottom: auto; top: 76px; }
 }
 @media (max-width: 760px) {
+  #outfitter { top: auto; right: 8px; left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); translate: none; width: auto; max-height: 54dvh; }
+  #outfitter .small { display: none; }
+  .talk { bottom: 190px; }
   #chat { width: auto; left: 84px; }
   #chat.open { left: 8px; right: 8px; }
   #chat:not(.open) { bottom: 158px; }

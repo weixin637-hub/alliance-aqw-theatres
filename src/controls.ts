@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EYE_HEIGHT, WALK_RADIUS, WALK_SPEED } from './config';
+import { EYE_HEIGHT, RUN_SPEED, WALK_RADIUS, WALK_SPEED } from './config';
 import { gap, pushOut, type Block } from './world/room';
 import type { Circle } from './world/world';
 
@@ -25,6 +25,7 @@ export interface Ground {
   blocked: Circle[];
   walls: Block[];
   floorAt: (x: number, z: number) => number;
+  indoors: (x: number, z: number) => boolean;
 }
 
 /**
@@ -42,6 +43,13 @@ export class Controls {
   pace = 0;
   /** True while the camera tours the viewpoints without the avatar. */
   touring = false;
+  /** True while the movie fills the display: keys and the mouse do nothing here. */
+  away = false;
+  /** Set while sitting down: nothing walks, and the first walking key calls `onStand`. */
+  private seated = false;
+  /** Inside a car the view is always from the seat. */
+  private inside = false;
+  onStand?: () => void;
   private back = BEHIND;
   private shown = BEHIND;
   /** Told whenever the mouse starts or stops steering the view. `brief` means it was a quick switch that needs no explaining. */
@@ -58,6 +66,8 @@ export class Controls {
   private pitch = 0;
   private zoom = 1;
   private readonly held = new Set<string>();
+  /** Shift is down. */
+  private hurry = false;
   private readonly stick = new THREE.Vector2();
   private readonly speed = new THREE.Vector2();
   private readonly touches = new Map<number, { x: number; y: number }>();
@@ -73,6 +83,8 @@ export class Controls {
   ) {
     camera.rotation.order = 'YXZ';
     addEventListener('keydown', (e) => {
+      if (this.away) return;
+      this.hurry = e.shiftKey;
       if (e.key === 'Alt' && (this.steering || this.lent)) {
         // Otherwise the browser would jump to its own menu.
         e.preventDefault();
@@ -89,6 +101,7 @@ export class Controls {
       this.moved();
     });
     addEventListener('keyup', (e) => {
+      this.hurry = e.shiftKey;
       this.held.delete(e.code);
       if (e.key !== 'Alt' || !this.lent) return;
       e.preventDefault();
@@ -96,6 +109,7 @@ export class Controls {
       if (this.mayReturn?.() !== false) this.takeBack();
     });
     addEventListener('blur', () => {
+      this.hurry = false;
       this.held.clear();
       // Alt + Tab: the cursor stays out until the next click.
       this.lent = false;
@@ -178,6 +192,7 @@ export class Controls {
 
   /** Let the mouse steer. Must be called from a click or a key press. */
   async steer(brief = false) {
+    if (this.away) return;
     if (this.steering && !this.follow) return;
     this.brief = brief;
     try {
@@ -264,6 +279,29 @@ export class Controls {
     this.body.set(x, this.ground.floorAt(x, z), z);
     this.yaw = yaw;
     this.speed.set(0, 0);
+    this.seated = false;
+  }
+
+  /** Sit at a spot, looking along `yaw` at first. The view still turns freely. */
+  sit(at: THREE.Vector3, yaw: number, inside: boolean) {
+    this.inside = inside;
+    this.body.copy(at);
+    this.yaw = yaw;
+    this.pitch = 0;
+    this.speed.set(0, 0);
+    this.held.clear();
+    this.pace = 0;
+    this.seated = true;
+  }
+
+  get tilt() {
+    return this.pitch;
+  }
+  /** Look a certain way at once. */
+  face(yaw: number, pitch: number) {
+    this.glide = undefined;
+    this.yaw = yaw;
+    this.pitch = pitch;
   }
 
   private readAngles() {
@@ -299,7 +337,13 @@ export class Controls {
 
     const want = this.stick.clone();
     for (const code of this.held) want.add(new THREE.Vector2(...KEYS[code]));
-    want.clampLength(0, 1).multiplyScalar(WALK_SPEED);
+    if (this.seated) {
+      if (want.length() > 0.5) this.onStand?.();
+      this.followBody(dt);
+      return;
+    }
+    const run = this.hurry || this.stick.length() > 0.95;
+    want.clampLength(0, 1).multiplyScalar(run ? RUN_SPEED : WALK_SPEED);
     this.speed.lerp(want, 1 - Math.exp(-dt * 10));
     if (this.speed.lengthSq() < 0.0025 && !want.lengthSq()) this.speed.set(0, 0);
     const s = Math.sin(this.yaw);
@@ -308,17 +352,22 @@ export class Controls {
     const beforeX = p.x;
     const beforeZ = p.z;
     if (this.speed.lengthSq()) {
-      p.x += (this.speed.x * c - this.speed.y * s) * dt;
-      p.z += (-this.speed.x * s - this.speed.y * c) * dt;
-      for (const w of this.ground.walls) if (!w.open) pushOut(w, p, 0.3);
-      for (const b of this.ground.blocked) {
-        const dx = p.x - b.x;
-        const dz = p.z - b.z;
-        const d = Math.hypot(dx, dz) || 0.001;
-        const r = b.r + 0.3;
-        if (d < r) {
-          p.x = b.x + (dx / d) * r;
-          p.z = b.z + (dz / d) * r;
+      // Small steps, so nobody runs through a thin wall on a slow device.
+      const steps = Math.ceil((this.speed.length() * dt) / 0.15);
+      const part = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        p.x += (this.speed.x * c - this.speed.y * s) * part;
+        p.z += (-this.speed.x * s - this.speed.y * c) * part;
+        for (const w of this.ground.walls) if (!w.open) pushOut(w, p, 0.3);
+        for (const b of this.ground.blocked) {
+          const dx = p.x - b.x;
+          const dz = p.z - b.z;
+          const d = Math.hypot(dx, dz) || 0.001;
+          const r = b.r + 0.3;
+          if (d < r) {
+            p.x = b.x + (dx / d) * r;
+            p.z = b.z + (dz / d) * r;
+          }
         }
       }
       const out = Math.hypot(p.x, p.z);
@@ -336,8 +385,9 @@ export class Controls {
   private followBody(dt: number) {
     const { camera, body } = this;
     camera.rotation.set(this.pitch, this.yaw, 0);
-    const near = Math.min(1, this.back / 1.5);
-    const eye = pivot.set(body.x, body.y + EYE_HEIGHT - 0.08 * near, body.z);
+    const back = this.seated && this.inside ? 0 : this.back;
+    const near = Math.min(1, back / 1.5);
+    const eye = pivot.set(body.x, body.y + (this.seated ? 1.13 : EYE_HEIGHT) - 0.08 * near, body.z);
     const aside = SHOULDER * near;
     const step = dir.set(1, 0, 0).applyEuler(flat.set(0, this.yaw, 0));
     let side = 0;
@@ -345,8 +395,8 @@ export class Controls {
     eye.addScaledVector(step, Math.min(side, aside));
     const away = dir.set(0, 0, 1).applyQuaternion(camera.quaternion);
     let far = 0;
-    while (far < this.back && !this.blocks(eye.x + away.x * (far + 0.15), eye.y + away.y * (far + 0.15), eye.z + away.z * (far + 0.15))) far += 0.15;
-    far = Math.min(far, this.back);
+    while (far < back && !this.blocks(eye.x + away.x * (far + 0.15), eye.y + away.y * (far + 0.15), eye.z + away.z * (far + 0.15))) far += 0.15;
+    far = Math.min(far, back);
     // Come in at once, ease back out.
     this.shown = far < this.shown ? far : this.shown + (far - this.shown) * (1 - Math.exp(-dt * 5));
     camera.position.copy(eye).addScaledVector(away, this.shown);
@@ -354,7 +404,7 @@ export class Controls {
   private blocks(x: number, y: number, z: number) {
     const floor = this.ground.floorAt(x, z);
     if (y < floor + 0.25) return true;
-    const indoors = this.ground.floorAt(this.body.x, this.body.z) > 0;
+    const indoors = this.ground.indoors(this.body.x, this.body.z);
     if (indoors && y > floor + 2.85) return true;
     return y < 3.6 && this.ground.walls.some((w) => !w.open && gap(w, x, z) < 0.18);
   }

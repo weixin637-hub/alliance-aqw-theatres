@@ -260,6 +260,7 @@ const total = shots.reduce((sum, s) => sum + s.length, 0);
 
 export class Movie {
   readonly texture: THREE.CanvasTexture;
+  readonly canvas: HTMLCanvasElement;
   /** The picture's overall colour, used to light the lot. */
   readonly tint = new THREE.Color(C.coral);
   /** Words to show instead of the film, such as "Back soon". */
@@ -272,6 +273,8 @@ export class Movie {
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
+    canvas.className = 'movie-source';
+    this.canvas = canvas;
     this.g = canvas.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;

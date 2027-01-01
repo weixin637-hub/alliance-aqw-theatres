@@ -5,6 +5,7 @@ All characters are by [Quaternius](https://quaternius.com), prepared for the sit
 | Folder | Characters | Packs | License |
 | --- | --- | --- | --- |
 | `open` | Humans, their outfits and movements | Universal Base Characters, Modular Character Outfits - Fantasy, Universal Animation Library | [CC0](https://creativecommons.org/publicdomain/zero/1.0/): free for anyone to use and share |
+| `open` | Sunny's hat, bandana, star and belt | Our own, made in `scripts/avatars/extras.mjs` | Same as this project |
 | `open` | Four mechs | Animated Mech Pack | CC0 |
 | `locked` | Elves and orcs | Characters - Fantasy Races | [Quaternius Asset License](https://quaternius.com/license.html) |
 | `locked` | Seven monsters | Bestiary - Dungeon Monsters Kit (Source, bought by the owner) | Quaternius Asset License |
@@ -17,4 +18,4 @@ The Quaternius Asset License lets this website use those models but not hand out
 
 1. Unpack the packs into a folder outside this project.
 2. `python scripts/avatars/extract.py <that folder>` takes out the needed shapes, movements and pictures. It needs Python with numpy and Pillow.
-3. `node scripts/avatars/pack.mjs` works out the movements, makes the lighter versions, and writes the files here, locking those that need it.
+3. `node scripts/avatars/pack.mjs` works out the movements (folds the mechs into a sitting pose, which their pack lacks, and adds Sunny's wave), makes the lighter versions, and writes the files here, locking those that need it.

@@ -63,7 +63,7 @@ async function route(req: Request, env: ReadyEnv, path: string): Promise<Respons
     return json({ ok: true }, 200, { 'Set-Cookie': cookie(SESSION_COOKIE, '', 0, 'Strict') });
   }
   if (path === '/api/delete-me') {
-    await env.DB.batch([env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(viewer.id), env.DB.prepare(`DELETE FROM profiles WHERE id = ?`).bind(viewer.id)]);
+    await env.DB.batch([env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(viewer.id), env.DB.prepare(`DELETE FROM profiles WHERE id = ?`).bind(viewer.id), env.DB.prepare(`DELETE FROM looks WHERE id = ?`).bind(viewer.id)]);
     await theRoom(env).signOut(viewer.id);
     return json({ ok: true }, 200, { 'Set-Cookie': cookie(SESSION_COOKIE, '', 0, 'Strict') });
   }

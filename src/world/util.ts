@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
-import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const perlin = new ImprovedNoise();
 export const noise = (x: number, y = 0, z = 0) => perlin.noise(x + 31.7, y + 17.3, z + 5.1);
@@ -74,19 +74,40 @@ export function paint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentatio
   return geo;
 }
 
-/** Join painted shapes into one, so they cost a single draw call. */
-export function merge(parts: THREE.BufferGeometry[]) {
-  const clean = parts.map((part) => {
-    const g = part.index ? part.toNonIndexed() : part;
-    for (const name of Object.keys(g.attributes)) {
-      if (name !== 'position' && name !== 'normal' && name !== 'color') g.deleteAttribute(name);
+/**
+ * Joins shapes into one. Corners that neighboring triangles share stay shared, so the
+ * graphics chip works each of them out once.
+ */
+export function join(parts: THREE.BufferGeometry[], names: readonly string[]) {
+  const out = new THREE.BufferGeometry();
+  const count = (g: THREE.BufferGeometry) => g.getAttribute('position').count;
+  const total = parts.reduce((n, g) => n + count(g), 0);
+  for (const name of names) {
+    const size = name === 'color' ? (parts[0]?.getAttribute(name)?.itemSize ?? 3) : 3;
+    const data = new Float32Array(total * size);
+    let at = 0;
+    for (const g of parts) {
+      const a = g.getAttribute(name);
+      if (!a || a.itemSize !== size) throw new Error(`A shape has no ${name} to join`);
+      if (a instanceof THREE.BufferAttribute && a.array instanceof Float32Array && a.array.length === a.count * size) data.set(a.array, at);
+      else for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) data[at + i * size + k] = a.getComponent(i, k);
+      at += a.count * size;
     }
-    return g;
-  });
-  const merged = mergeGeometries(clean);
-  if (!merged) throw new Error('Shapes could not be merged');
-  return merged;
+    out.setAttribute(name, new THREE.BufferAttribute(data, size));
+  }
+  const index = new Uint32Array(parts.reduce((n, g) => n + (g.index?.count ?? count(g)), 0));
+  let [at, first] = [0, 0];
+  for (const g of parts) {
+    const n = count(g);
+    if (g.index) for (let i = 0; i < g.index.count; i++) index[at++] = first + g.index.getX(i);
+    else for (let i = 0; i < n; i++) index[at++] = first + i;
+    first += n;
+  }
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  return out;
 }
+/** Join painted shapes into one, so they cost a single draw call. */
+export const merge = (parts: THREE.BufferGeometry[]) => join(parts, ['position', 'normal', 'color']);
 
 export interface Placement {
   at?: [number, number, number];

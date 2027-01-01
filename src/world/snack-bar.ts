@@ -1,20 +1,24 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { SNACK_BAR } from '../config';
+import { assortment, fillCrate, goods } from './goods';
+import { labels } from './labels';
 import { C } from './palette';
-import { bakeRoom, block, panel, pendant, poster, tiles, type Building, type Lamp } from './room';
-import { bar, box, merge, neonText, paint, place, rng, slab } from './util';
+import { bakeRoom, block, glassPane, panel, pendant, poster, tiles, type Building, type Lamp } from './room';
+import { Model, Stock, stockMaterial } from './stock';
+import { bar, box, merge, neonText, paint, place, slab } from './util';
 
 const FLOOR = 0.18;
 const CEILING = 3.42;
 /** The staff door is in the right-hand side wall. */
+const WOOD = '#8a4b33';
 const DOOR = { z: -0.9, width: 1.25, height: 2.35 };
 
 /**
  * Snack bar in the 1950s "Googie" style: folded roof, open serving front, tall
  * sign fin. Its own front is +Z. Members order at the counter; staff go inside.
  */
-export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: THREE.Material): Building {
+export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: THREE.Material, full: boolean): Building {
   const group = new THREE.Group();
   group.position.set(SNACK_BAR.x, 0, SNACK_BAR.z);
   group.rotation.y = SNACK_BAR.turn;
@@ -82,30 +86,9 @@ export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: 
   }
   body.push(bar([-10.3, 13, 2], [-10.3, 14.5, 2], 0.06, C.steelLight));
 
-  // Stools along the counter, and two round tables with shades.
-  for (let i = 0; i < 9; i++) {
-    const x = -6.4 + i * 1.6;
-    body.push(bar([x, 0.15, 4.5], [x, 0.78, 4.5], 0.05, C.steelLight, 1, 8));
-    body.push(place(paint(new THREE.CylinderGeometry(0.24, 0.22, 0.13, 18), C.coral), { at: [x, 0.84, 4.5] }));
-  }
-  for (const x of [-5, 5.2]) {
-    const z = 9.6;
-    body.push(bar([x, 0, z], [x, 2.7, z], 0.04, C.cream, 1, 8));
-    body.push(place(paint(new THREE.CylinderGeometry(0.75, 0.75, 0.06, 24), C.cream), { at: [x, 0.8, z] }));
-    for (let i = 0; i < 8; i++) {
-      const a0 = (i / 8) * Math.PI * 2;
-      const a1 = ((i + 1) / 8) * Math.PI * 2;
-      const geo = new THREE.BufferGeometry();
-      const P = (a: number): THREE.Vector3Tuple => [Math.cos(a) * 1.5, -0.55, Math.sin(a) * 1.5];
-      geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, ...P(a1), ...P(a0), 0, -0.02, 0, ...P(a0), ...P(a1)], 3));
-      geo.computeVertexNormals();
-      body.push(place(paint(geo, i % 2 ? C.cream : C.turquoise), { at: [x, 2.75, z] }));
-      if (i % 2) body.push(place(paint(new THREE.CylinderGeometry(0.22, 0.2, 0.45, 14), C.coral), { at: [x + Math.cos(a0) * 1.25, 0.24, z + Math.sin(a0) * 1.25] }));
-    }
-  }
+  // The stools and tables outside come from tables.ts.
 
   // ---- Inside ----
-  const rand = rng(61);
   const in_: THREE.BufferGeometry[] = [...tiles(14.45, 6.45, FLOOR, '#f2e3cc', '#3a8f8c')];
   const lining = '#f8dcb4';
   const tall = CEILING - FLOOR;
@@ -129,66 +112,6 @@ export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: 
     in_.push(box(0.86, 0.68, 0.02, '#4bb0a9', { at: [x, FLOOR + 0.44, -2.51] }));
     in_.push(box(0.2, 0.03, 0.03, C.cream, { at: [x, FLOOR + 0.68, -2.49] }));
   }
-  // Low bench under the serving counter.
-  in_.push(box(13.6, 0.05, 0.42, '#e9d5b8', { at: [0, FLOOR + 0.62, 2.98] }));
-  // Shelves of candy jars.
-  const sweets = ['#e14f66', '#45b3ab', '#ffcb5c', '#9a69b4', '#f08a4b', '#f6ead6'];
-  for (const y of [1.98, 2.42]) {
-    in_.push(box(5.6, 0.045, 0.3, '#8d4f45', { at: [3.5, y, -3.1] }));
-    for (let i = 0; i < 19; i++) {
-      const h = 0.19 + (i % 3) * 0.035;
-      in_.push(place(paint(new THREE.CylinderGeometry(0.095, 0.095, h, 10), sweets[(i * 5 + (y > 2.2 ? 2 : 0)) % 6]), { at: [0.9 + i * 0.29, y + 0.02 + h / 2, -3.09] }));
-      in_.push(place(paint(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), C.cream), { at: [0.9 + i * 0.29, y + 0.04 + h, -3.09] }));
-    }
-  }
-  // Popcorn machine.
-  const px = -3.6;
-  in_.push(box(1.05, 0.34, 0.62, '#cf3143', { at: [px, bench + 0.17, -2.86] }));
-  for (const dx of [-0.49, 0.49]) for (const dz of [-0.28, 0.28]) in_.push(box(0.05, 0.75, 0.05, '#cf3143', { at: [px + dx, bench + 0.7, -2.86 + dz] }));
-  in_.push(box(1.12, 0.16, 0.68, '#cf3143', { at: [px, bench + 1.14, -2.86] }));
-  in_.push(box(0.9, 0.06, 0.5, C.gold, { at: [px, bench + 1.25, -2.86] }));
-  in_.push(place(paint(new THREE.CylinderGeometry(0.15, 0.12, 0.17, 14), '#c9c6d6'), { at: [px, bench + 0.92, -2.86] }));
-  for (let i = 0; i < 110; i++) {
-    const a = rand() * 6.28;
-    const r = Math.sqrt(rand());
-    in_.push(place(paint(new THREE.IcosahedronGeometry(0.045, 0), i % 3 ? '#fff1c8' : '#ffd987'), { at: [px + Math.cos(a) * r * 0.42, bench + 0.36 + (1 - r) * 0.26 * rand() + 0.02, -2.86 + Math.sin(a) * r * 0.23], turn: [a, r, 0] }));
-  }
-  // Drinks dispenser with cups.
-  in_.push(place(paint(new RoundedBoxGeometry(1.15, 0.82, 0.55, 2, 0.1), '#f6ead6'), { at: [-1.9, bench + 0.41, -2.9] }));
-  sweets.slice(0, 4).forEach((c, i) => {
-    in_.push(box(0.2, 0.2, 0.02, c, { at: [-2.28 + i * 0.255, bench + 0.58, -2.61] }));
-    in_.push(bar([-2.28 + i * 0.255, bench + 0.42, -2.6], [-2.28 + i * 0.255, bench + 0.33, -2.56], 0.022, '#8f8ca3'));
-  });
-  for (let i = 0; i < 4; i++) in_.push(place(paint(new THREE.CylinderGeometry(0.06, 0.045, 0.34 - i * 0.05, 12), i % 2 ? '#e14f66' : C.cream), { at: [-1.1 + i * 0.16, bench + 0.17 - i * 0.025, -2.75] }));
-  // Burgers under a cover.
-  in_.push(box(1.1, 0.05, 0.5, '#b9b5c8', { at: [0.3, bench + 0.05, -2.85] }));
-  for (let i = 0; i < 4; i++) {
-    const x = -0.08 + i * 0.26;
-    in_.push(place(paint(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 12), '#d79a55'), { at: [x, bench + 0.1, -2.82] }));
-    in_.push(place(paint(new THREE.CylinderGeometry(0.112, 0.112, 0.03, 12), '#5f9a4e'), { at: [x, bench + 0.14, -2.82] }));
-    in_.push(place(paint(new THREE.CylinderGeometry(0.1, 0.1, 0.035, 12), '#6b3a2d'), { at: [x, bench + 0.17, -2.82] }));
-    in_.push(place(paint(new THREE.SphereGeometry(0.105, 12, 6, 0, 6.3, 0, 1.57), '#e2a860'), { at: [x, bench + 0.185, -2.82], scale: [1, 0.75, 1] }));
-  }
-  // Crates of fruit and vegetables.
-  (['#e14f4a', '#f39a35', '#7fb04c', '#f4cf4d'] as const).forEach((c, k) => {
-    const x = 1.75 + k * 0.86;
-    in_.push(box(0.76, 0.06, 0.52, '#a9744f', { at: [x, bench + 0.03, -2.84] }));
-    for (const dz of [-0.26, 0.26]) in_.push(box(0.76, 0.2, 0.03, '#b98459', { at: [x, bench + 0.1, -2.84 + dz] }));
-    for (const dx of [-0.37, 0.37]) in_.push(box(0.03, 0.2, 0.52, '#b98459', { at: [x + dx, bench + 0.1, -2.84] }));
-    for (let i = 0; i < 15; i++) in_.push(place(paint(new THREE.SphereGeometry(0.085, 9, 7), c), { at: [x - 0.27 + (i % 5) * 0.135, bench + 0.15 + (i % 2) * 0.03, -2.99 + Math.floor(i / 5) * 0.15] }));
-  });
-  // Tall fridge in the corner.
-  in_.push(place(paint(new RoundedBoxGeometry(1.15, 2.15, 0.85, 3, 0.13), '#e9705f'), { at: [-6.35, FLOOR + 1.08, -2.75] }));
-  in_.push(box(1.06, 0.03, 0.02, '#8f4038', { at: [-6.35, FLOOR + 1.5, -2.32] }));
-  for (const y of [1.25, 1.75]) in_.push(box(0.05, 0.3, 0.06, C.cream, { at: [-5.93, FLOOR + y, -2.3] }));
-  // Trays and a till on the counter.
-  in_.push(place(paint(new RoundedBoxGeometry(0.5, 0.3, 0.42, 2, 0.06), '#4bb0a9'), { at: [4.6, 1.35, 3.3] }));
-  in_.push(box(0.4, 0.2, 0.05, C.cream, { at: [4.6, 1.58, 3.36] }));
-  for (const x of [-4.8, -1.4, 1.8]) {
-    in_.push(box(0.5, 0.025, 0.34, '#e14f66', { at: [x, 1.215, 3.42] }));
-    in_.push(place(paint(new THREE.CylinderGeometry(0.12, 0.085, 0.26, 12), C.cream), { at: [x - 0.08, 1.35, 3.42] }));
-    for (let i = 0; i < 9; i++) in_.push(place(paint(new THREE.IcosahedronGeometry(0.05, 0), '#fff1c8'), { at: [x - 0.08 + Math.cos(i * 2.4) * 0.07, 1.49 + (i % 3) * 0.025, 3.42 + Math.sin(i * 2.4) * 0.07] }));
-  }
 
   const light: Lamp[] = [];
   for (const x of [-5.4, -2.7, 0, 2.7, 5.4]) {
@@ -198,6 +121,152 @@ export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: 
     light.push({ at: [x, 2.45, 0.9], color: '#ffcf95', power: 0.74 });
   }
   light.push({ at: [0, 2.9, -1.5], color: '#ffb37a', power: 0.5 });
+
+  // ---- Food and drinks. The counter also catches light from the bulbs outside. ----
+  const sheet = labels(full ? 1 : 0.5);
+  const stock = new Stock(sheet, [...light, { at: [-4.5, 2.9, 5.2], color: '#ffcf95', power: 0.6 }, { at: [0, 2.9, 5.2], color: '#ffcf95', power: 0.6 }, { at: [4.5, 2.9, 5.2], color: '#ffcf95', power: 0.6 }, { at: [1, 2.3, -1.3], color: '#ffdcae', power: 0.45 }, { at: [-4.4, 2.3, -1.3], color: '#ffdcae', power: 0.45 }], '#6a4a52', full);
+  const g = goods(full);
+  const on = assortment(g);
+  const RED = '#cf3143';
+  const CHROME = '#dfe2ec';
+
+  // Low bench under the serving counter, stacked with buckets, cups and boxes.
+  in_.push(box(13.6, 0.05, 0.42, '#e9d5b8', { at: [0, FLOOR + 0.62, 2.98] }));
+  for (let i = 0; i < 22; i++) {
+    const x = -6.3 + i * 0.6;
+    const kind = i % 4;
+    if (kind === 3) stock.shelf([x, FLOOR + 0.645, 2.8], Math.PI, 0.5, on.pouches.slice(i % 5), 2);
+    else for (const s of [-1, 1]) stock.add(kind === 1 ? g.cups : g.stack, { at: [x + s * 0.11, FLOOR + 0.645, 2.92], scale: 1.15 });
+  }
+
+  // Shelves on the back wall: sweets by the jar, and a row of sodas above them.
+  for (const [r, y] of [1.95, 2.42].entries()) {
+    in_.push(box(5.7, 0.04, 0.32, '#8d4f45', { at: [3.5, y, -3.1] }), box(5.7, 0.05, 0.015, '#e7c27a', { at: [3.5, y, -2.935] }));
+    for (const x of [1, 3.5, 6]) in_.push(box(0.035, 0.14, 0.24, '#6e3a34', { at: [x, y - 0.08, -3.12] }));
+    if (r) stock.shelf([3.5, y + 0.02, -2.95], 0, 5.6, [...on.sodas.slice(0, 3), on.cereal[0], ...on.sodas.slice(3, 6), on.cereal[2], on.cereal[4]], 2, 1.1);
+    else for (let i = 0; i < 28; i++) stock.add(g.sweets, { at: [0.8 + i * 0.2, y + 0.02, -3.06], turn: [0, i * 1.3, 0], cell: ['gumballs', 'jellies', 'swirls'][(i * 2 + (i % 5)) % 3], color: [C.coral, C.turquoise, C.gold, '#f6ead6'][i % 4], shade: 1.1 });
+  }
+
+  // ---- Popcorn machine ----
+  const px = -3.6;
+  const pz = -2.86;
+  in_.push(place(paint(new RoundedBoxGeometry(1.1, 0.3, 0.64, 2, 0.04), RED), { at: [px, bench + 0.15, pz] }), box(1.02, 0.03, 0.56, '#f4d9a0', { at: [px, bench + 0.31, pz] }));
+  for (const dx of [-0.5, 0.5]) for (const dz of [-0.28, 0.28]) in_.push(box(0.045, 0.78, 0.045, '#e7b24a', { at: [px + dx, bench + 0.7, pz + dz] }));
+  in_.push(place(paint(new RoundedBoxGeometry(1.16, 0.22, 0.7, 2, 0.05), RED), { at: [px, bench + 1.17, pz] }), box(0.96, 0.05, 0.52, '#e7b24a', { at: [px, bench + 1.3, pz] }));
+  in_.push(place(paint(new THREE.CylinderGeometry(0.17, 0.13, 0.17, 20), '#d8dbe6'), { at: [px, bench + 0.86, pz] }), bar([px, bench + 0.94, pz], [px, bench + 1.06, pz], 0.02, '#8f8ca3', 1, 8), box(0.3, 0.012, 0.2, '#b8bccb', { at: [px + 0.12, bench + 0.95, pz], turn: [0, 0, 0.3] }));
+  // A heap of popcorn, with some spilling from the pot.
+  const mound = new THREE.SphereGeometry(0.5, full ? 26 : 14, full ? 9 : 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  stock.add(new Model(1).put(mound, { cell: 'popcorn' }, [0, 0, 0], [0, 0, 0], [0.94, 0.42, 0.5]), { at: [px, bench + 0.32, pz], shade: 1.25 });
+  for (let i = 0; i < (full ? 190 : 60); i++) {
+    const a = i * 2.4;
+    const k = Math.sqrt((i % 97) / 97);
+    stock.add(g.pop, { at: [px + Math.cos(a) * k * 0.45, bench + 0.335 + Math.sqrt(1 - k * k) * 0.2, pz + Math.sin(a) * k * 0.235], turn: [a, k * 5, 0], scale: 1.5, shade: 1.25 });
+  }
+  for (let i = 0; i < 14; i++) stock.add(g.pop, { at: [px + 0.13 + Math.sin(i * 2) * 0.05, bench + 0.56 + i * 0.022, pz + Math.cos(i * 3) * 0.06], turn: [i, i * 2, 0], scale: 1.3, shade: 1.3 });
+  lamps.push(box(0.9, 0.016, 0.06, '#ffd79a', { at: [px, bench + 1.05, pz + 0.2] }, 1.6));
+  for (let i = 0; i < 9; i++) lamps.push(place(paint(new THREE.SphereGeometry(0.018, 8, 6), '#ffe0a0', 1.9), { at: [px - 0.48 + i * 0.12, bench + 1.265, pz + 0.355] }));
+  const popSign = neonText('Popcorn', '"Oleo Script"', '#ffdf8a', 0.34, 1.05);
+  popSign.position.set(px, bench + 1.165, pz + 0.358);
+  group.add(popSign, glassPane(0.96, 0.74, { at: [px, bench + 0.69, pz + 0.3] }));
+  stock.add(g.bucket, { at: [px - 0.72, bench, -2.72] });
+  stock.add(g.tub, { at: [px - 0.91, bench, -2.66], turn: [0, 1, 0] });
+
+  // ---- Soda fountain ----
+  const fx = -1.95;
+  in_.push(place(paint(new RoundedBoxGeometry(1.2, 0.3, 0.5, 2, 0.05), '#f6ead6'), { at: [fx, bench + 0.71, -2.93] }), box(1.1, 0.56, 0.24, '#3a9a95', { at: [fx, bench + 0.3, -3.06] }), place(paint(new RoundedBoxGeometry(1.2, 0.06, 0.58, 2, 0.02), CHROME), { at: [fx, bench + 0.03, -2.89] }));
+  for (let i = 0; i < 9; i++) in_.push(box(1.06, 0.006, 0.014, '#5a5f74', { at: [fx, bench + 0.063, -2.82 + i * 0.024] }));
+  for (let i = 0; i < 5; i++) {
+    const x = fx - 0.46 + i * 0.23;
+    // Each tap shows its own flavor.
+    const tag = new Model(1).put(new THREE.PlaneGeometry(0.19, 0.17), { print: true, gloss: 0.5 });
+    const uv = tag.pieces[0].uv;
+    for (let k = 0; k < uv.length; k += 2) uv[k] = 0.27 + uv[k] * 0.46;
+    stock.add(tag, { at: [x, bench + 0.73, -2.677], cell: `wrap${i}`, shade: 1.15 });
+    in_.push(place(paint(new THREE.CylinderGeometry(0.02, 0.028, 0.1, 12), CHROME), { at: [x, bench + 0.52, -2.74] }), box(0.03, 0.09, 0.02, '#2b2a38', { at: [x, bench + 0.5, -2.705], turn: [0.2, 0, 0] }));
+  }
+  for (const i of [0, 2, 3]) stock.add(g.soda, { at: [fx - 0.46 + i * 0.23, bench + 0.065, -2.74], turn: [0, i, 0], scale: 1.1 });
+  for (let i = 0; i < 3; i++) stock.add(i === 1 ? g.stack : g.cups, { at: [-1.2 + i * 0.13, bench, -2.8 + (i % 2) * 0.1], scale: 1.1 });
+
+  // ---- Hot dogs on rollers, then burgers and chips under a warm lamp ----
+  const hx = -0.35;
+  in_.push(place(paint(new RoundedBoxGeometry(0.8, 0.14, 0.52, 2, 0.03), CHROME), { at: [hx, bench + 0.07, -2.86] }), box(0.82, 0.03, 0.34, RED, { at: [hx, bench + 0.5, -2.96] }));
+  for (const dx of [-0.39, 0.39]) in_.push(bar([hx + dx, bench + 0.1, -3.08], [hx + dx, bench + 0.5, -3.08], 0.012, CHROME), bar([hx + dx, bench + 0.1, -2.64], [hx + dx, bench + 0.5, -2.8], 0.012, CHROME));
+  for (let i = 0; i < 9; i++) in_.push(bar([hx - 0.37, bench + 0.15, -3.05 + i * 0.05], [hx + 0.37, bench + 0.15, -3.05 + i * 0.05], 0.014, '#f0f2f8', 1, 7));
+  for (let i = 0; i < 8; i++) for (let k = 0; k < 4; k++) if ((i * 5 + k) % 11) stock.add(g.sausage, { at: [hx - 0.265 + k * 0.178, bench + 0.16, -3.025 + i * 0.05], scale: 1.1, shade: 1.25 });
+  lamps.push(box(0.7, 0.014, 0.05, '#ffb35a', { at: [hx, bench + 0.48, -2.9] }, 1.6));
+  group.add(glassPane(0.8, 0.4, { at: [hx, bench + 0.31, -2.71], turn: [-0.37, 0, 0] }));
+  const wx = 0.78;
+  in_.push(place(paint(new RoundedBoxGeometry(1.24, 0.04, 0.56, 2, 0.015), CHROME), { at: [wx, bench + 0.02, -2.85] }), box(1.2, 0.05, 0.16, RED, { at: [wx, bench + 0.58, -2.95] }));
+  for (const dx of [-0.56, 0.56]) in_.push(bar([wx + dx, bench, -3.1], [wx + dx, bench + 0.58, -3.1], 0.014, CHROME, 1, 7), bar([wx + dx, bench + 0.58, -3.1], [wx + dx, bench + 0.58, -2.95], 0.014, CHROME, 1, 7));
+  lamps.push(box(1.08, 0.015, 0.06, '#ff9a4a', { at: [wx, bench + 0.55, -2.95] }, 1.8));
+  for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) stock.add(g.burger, { at: [wx - 0.48 + i * 0.15, bench + 0.04, -2.72 - k * 0.17], turn: [0, i + k, 0], scale: 1.15, shade: 1.25 });
+  for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) stock.add(g.fries, { at: [wx + 0.17 + i * 0.115, bench + 0.04, -2.7 - k * 0.14], turn: [0, (i - 1.5) * 0.15, 0], scale: 1.15, shade: 1.25 });
+
+  // ---- Crates of fruit and vegetables, tipped towards the counter ----
+  const produce: [what: string, color: string][] = [['redApples', '#3a9a5e'], ['oranges', '#c8302e'], ['bananas', '#3a9a5e'], ['tomatoes', '#e9c23a'], ['grapes', '#c8302e'], ['carrots', '#3a9a5e'], ['lemons', '#c8302e'], ['corn', '#3a9a5e']];
+  produce.forEach(([what, color], i) => fillCrate(stock, g, what, color, [1.77 + i * 0.63, bench + 0.045, -2.83], [0.24, 0, 0], 1.02));
+  in_.push(box(5.2, 0.16, 0.1, '#6e3a34', { at: [4, bench + 0.08, -3.1] }));
+
+  // ---- Tall drinks fridge in the corner, with a glass door ----
+  const rx = -6.35;
+  in_.push(box(1.15, 2.15, 0.06, '#a8bcc4', { at: [rx, FLOOR + 1.08, -3.18] }));
+  for (const s of [-1, 1]) in_.push(box(0.08, 2.15, 0.85, '#e9705f', { at: [rx + s * 0.535, FLOOR + 1.08, -2.76] }), box(0.07, 1.62, 0.04, '#f6ead6', { at: [rx + s * 0.46, FLOOR + 1.03, -2.33] }));
+  for (const [y, h] of [[0.11, 0.22], [2.0, 0.34]]) in_.push(place(paint(new RoundedBoxGeometry(1.17, h, 0.88, 2, 0.05), '#e9705f'), { at: [rx, FLOOR + y, -2.75] }));
+  for (const y of [0.24, 1.82]) in_.push(box(0.98, 0.06, 0.04, '#f6ead6', { at: [rx, FLOOR + y, -2.33] }));
+  in_.push(bar([rx + 0.42, FLOOR + 0.8, -2.27], [rx + 0.42, FLOOR + 1.45, -2.27], 0.016, CHROME, 1, 8));
+  stock.card(1, 0.25, 'cold', { at: [rx, FLOOR + 2, -2.303] }, 1.2);
+  [[1.5, on.sodas], [1.2, on.cans], [0.88, on.sodas.slice(3)], [0.56, on.jugs], [0.25, on.bigs.slice(1)]].forEach(([y, row]) => {
+    in_.push(box(0.98, 0.014, 0.5, '#e6edf2', { at: [rx, FLOOR + (y as number) - 0.007, -2.62] }));
+    stock.shelf([rx, FLOOR + (y as number), -2.38], 0, 0.96, row as typeof on.sodas, 2, 1.1);
+  });
+  lamps.push(box(0.9, 0.02, 0.03, '#e9fbff', { at: [rx, FLOOR + 1.79, -2.38] }, 0.95));
+  group.add(glassPane(0.9, 1.55, { at: [rx, FLOOR + 1.03, -2.335] }));
+
+  // ---- On the serving counter ----
+  const counter = 1.2;
+  const front = 3.5;
+  /** A glass case with shelves of treats, open to the staff side. */
+  const showcase = (x: number, wide: number, fill: (i: number, r: number) => [Model, string]) => {
+    in_.push(box(wide, 0.03, 0.42, RED, { at: [x, counter + 0.015, front] }), box(wide, 0.03, 0.42, RED, { at: [x, counter + 0.47, front] }));
+    for (const dx of [-wide / 2 + 0.012, wide / 2 - 0.012]) for (const dz of [-0.19, 0.19]) in_.push(box(0.018, 0.46, 0.018, '#e7c27a', { at: [x + dx, counter + 0.24, front + dz] }));
+    in_.push(box(wide - 0.04, 0.012, 0.36, '#f0f4f8', { at: [x, counter + 0.245, front] }));
+    const n = Math.floor((wide - 0.06) / 0.13);
+    for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
+      const [model, color] = fill(i + k * 2, r);
+      stock.add(model, { at: [x + (i - (n - 1) / 2) * 0.13, counter + 0.032 + r * 0.22, front + 0.12 - k * 0.12], turn: [0, i * 0.7 + k, 0], color, shade: 1.15 });
+    }
+    lamps.push(box(wide - 0.1, 0.012, 0.03, '#ffe0ac', { at: [x, counter + 0.45, front + 0.16] }, 1.5));
+    group.add(glassPane(wide, 0.44, { at: [x, counter + 0.245, front + 0.205] }));
+  };
+  const icing = ['#ff8ab8', '#6a3420', '#fff0d8', '#8ae0d0', '#ffb84a'];
+  showcase(-5.6, 1.15, (i, r) => [r ? g.donut : g.cupcake, icing[i % 5]]);
+  showcase(2.4, 1.15, (i, r) => [r ? g.cupcake : g.donut, icing[(i + 2) % 5]]);
+  // Pretzels hanging from a small stand.
+  in_.push(bar([-4.4, counter, front], [-4.4, counter + 0.5, front], 0.014, '#e7c27a', 1, 7), place(paint(new THREE.CylinderGeometry(0.13, 0.15, 0.025, 20), WOOD), { at: [-4.4, counter + 0.012, front] }));
+  for (const [r, y] of [0.44, 0.27].entries()) {
+    in_.push(bar([-4.58, counter + y, front], [-4.22, counter + y, front], 0.007, '#e7c27a', 1, 6));
+    for (const dx of [-0.14, -0.05, 0.05, 0.14]) stock.add(g.pretzel, { at: [-4.4 + dx, counter + y - 0.045, front + (dx > 0 ? 0.01 : -0.01)], turn: [0, 0.5 + r * 0.4, 0], scale: 1.15 });
+  }
+  /** A red tray with somebody's order on it. */
+  const order = (x: number, turn: number, things: [Model, number, number][]) => {
+    in_.push(place(paint(new RoundedBoxGeometry(0.52, 0.02, 0.36, 2, 0.008), '#e14f66'), { at: [x, counter + 0.012, front], turn: [0, turn, 0] }), place(paint(new THREE.PlaneGeometry(0.42, 0.27), '#fff6e6'), { at: [x, counter + 0.0235, front], turn: [-Math.PI / 2, 0, turn] }));
+    for (const [model, dx, dz] of things) stock.add(model, { at: [x + dx, counter + 0.024, front + dz], turn: [0, dx * 3, 0], scale: 1.1 });
+  };
+  order(-3.15, 0.1, [[g.bucket, -0.12, 0], [g.soda, 0.1, -0.05], [g.hotdog, 0.13, 0.1]]);
+  order(-0.95, -0.08, [[g.burger, -0.12, 0.05], [g.fries, 0.04, 0.04], [g.soda, 0.17, -0.04]]);
+  order(0.9, 0.06, [[g.tub, -0.14, -0.02], [g.tub, 0.02, 0.03], [g.soda, 0.17, -0.03]]);
+  // Popcorn ready to go, sweets by the scoop, and candy by the till.
+  for (const [i, x] of [-2.35, -2.12, -1.89].entries()) stock.add(i === 1 ? g.bucket : g.tub, { at: [x, counter, front + (i % 2) * 0.06], turn: [0, i, 0], scale: 1.15 });
+  ['gumballs', 'swirls', 'jellies'].forEach((cell, i) => stock.add(g.sweets, { at: [4.0 + i * 0.21, counter, front], cell, color: [C.coral, C.gold, C.turquoise][i], scale: 1.1 }));
+  for (let i = 0; i < 3; i++) stock.add(g.tray, { at: [5.95 + i * 0.25, counter, front + 0.06], cell: `bar${[0, 2, 6][i]}`, color: ['#3a1d8a', '#4ab03a', '#ff9ac8'][i], scale: 1.12 });
+  // Ice creams in a holder.
+  in_.push(box(0.4, 0.015, 0.16, CHROME, { at: [0.18, counter + 0.1, front] }));
+  for (const dx of [-0.19, 0.19]) in_.push(box(0.015, 0.1, 0.16, CHROME, { at: [0.18 + dx, counter + 0.05, front] }));
+  for (let i = 0; i < 3; i++) stock.add(g.cone, { at: [0.06 + i * 0.12, counter + 0.05, front], color: ['#fff0dc', '#ff9ab8', '#7a4630'][i], scale: 1.25 });
+  // Till.
+  in_.push(place(paint(new RoundedBoxGeometry(0.5, 0.14, 0.44, 2, 0.03), '#4bb0a9'), { at: [5.25, counter + 0.07, 3.36] }), place(paint(new RoundedBoxGeometry(0.44, 0.17, 0.26, 2, 0.03), '#f6ead6'), { at: [5.25, counter + 0.22, 3.42] }), box(0.32, 0.15, 0.05, '#2b2a38', { at: [5.25, counter + 0.38, 3.4], turn: [0.2, 0, 0] }));
+  for (let i = 0; i < 5; i++) for (let k = 0; k < 3; k++) in_.push(box(0.045, 0.02, 0.035, k ? '#fff6e6' : C.coral, { at: [5.1 + i * 0.07, counter + 0.15, 3.18 + k * 0.045] }));
+  lamps.push(box(0.24, 0.06, 0.005, '#8affc8', { at: [5.25, counter + 0.39, 3.372], turn: [0.2, 0, 0] }, 1.1));
 
   const menu = poster(4.4, 0.95, (g, W, H) => {
     g.fillStyle = '#2b2038';
@@ -213,7 +282,7 @@ export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: 
     g.font = '600 42px "Barlow Condensed"';
     g.fillStyle = '#f8ead6';
     ['POPCORN', 'CANDY', 'BURGERS', 'FRESH FRUIT'].forEach((t, i) => g.fillText(t, (W * (i + 0.5)) / 4, 145));
-  }, { at: [-3, 2.75, -3.24] }, 0.95);
+  }, { at: [-3, 2.93, -3.24] }, 0.95);
   const staff = poster(1.3, 0.3, (g, W, H) => {
     g.fillStyle = '#f8ead6';
     g.fillRect(0, 0, W, H);
@@ -227,7 +296,7 @@ export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: 
   group.add(menu, staff);
 
   const roomMesh = new THREE.Mesh(bakeRoom(in_, light, '#6a4a52', { x: 7.2, z: 3.25, y0: FLOOR, y1: CEILING }), room);
-  group.add(roomMesh);
+  group.add(roomMesh, stock.done(stockMaterial(sheet)));
 
   // Sliding staff door with a round window.
   const leaf = merge([
@@ -272,8 +341,6 @@ export function makeSnackBar(solid: THREE.Material, glow: THREE.Material, room: 
       block(0.9, -2.88, 11.6, 0.8),
       block(-6.35, -2.75, 1.15, 0.85),
       block(-9.6, 2, 2.3, 0.6),
-      block(-5, 9.6, 2.4, 2.4),
-      block(5.2, 9.6, 2.4, 2.4),
     ],
     floors: [{ ...block(0, 1.6, 19, 13), lift: FLOOR }],
     roofs: [block(0, 0.9, wide, 11.4)],

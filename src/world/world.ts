@@ -1,36 +1,43 @@
 import * as THREE from 'three';
 import { mayEnter } from '../access';
-import { BOOTH, GAS_STATION, SCREEN, SNACK_BAR, SUNSET } from '../config';
+import { GAS_STATION, PROJECTOR, SCREEN, SNACK_BAR, SUNSET } from '../config';
 import { halo, makeRain } from './air';
-import { makeBooth, makeGate, makePolesAndLights, makeSpeakers } from './buildings';
-import { makeCars, type CarType, type ParkedCar } from './cars';
+import { makeGate, makePolesAndLights } from './buildings';
+import { makeCars } from './cars';
 import { makeGasStation } from './gas-station';
+import { BAYS, CARS, downHill, STOOLS, TABLES, toTerrace } from '../../shared/layout.ts';
 import { boulderGeometry, makeCliffs, makeGround } from './land';
 import { Movie } from './movie';
 import { C } from './palette';
 import { makePlants, scatter, type Spot } from './plants';
+import { makeProjector } from './projector';
+import { STOCK } from './stock';
 import { inside, moveDoors, toWorld, type Block, type Door, type Floor } from './room';
 import { makeScreen } from './screen';
 import { makeSnackBar } from './snack-bar';
 import { makeRidges, makeSky, makeStars } from './sky';
+import { makeSplashes } from './splashes';
+import { makeTables } from './tables';
+import { hillFloor, makeTerrace } from './terrace';
 import { lerp, noiseTexture, rng } from './util';
 
 export type Detail = 'full' | 'light';
 export interface Circle { x: number; z: number; r: number }
 
-/** Thirty bays in four curved rows, all facing the screen. */
-function parkingBays() {
-  const bays: { x: number; z: number; turn: number }[] = [];
-  [[25, 6], [33.5, 7], [42, 8], [50.5, 9]].forEach(([r, count]) => {
-    for (let i = 0; i < count; i++) {
-      const a = ((i - (count - 1) / 2) * 5.1) / r;
-      bays.push({ x: Math.sin(a) * r, z: SCREEN.z + Math.cos(a) * r, turn: a });
-    }
-  });
-  return bays;
+/** The flat top of the crew's hill, its stones and the way up, where nothing may grow by chance. */
+function onCrewGround(x: number, z: number) {
+  const { lx, lz } = toTerrace(x, z);
+  return downHill(lx, lz) < 0.72 || (lx > 0 && lx < 30 && Math.abs(lz - lx * 0.12) < 3.4);
 }
-
-const CAR_COLORS = ['#2f9e9b', '#e2604f', '#e9b84e', '#7a5bb5', '#e79aa9', '#3d6fb0', '#efe2cf', '#a83252'];
+/** Height of the crew's hill underfoot, and 0 away from it. */
+function onHill(x: number, z: number) {
+  const { lx, lz } = toTerrace(x, z);
+  return lx * lx + lz * lz > 800 ? 0 : hillFloor(lx, lz);
+}
+/** Lacquers, each with the color it leans towards at an angle. */
+const CAR_COLORS = [['#2f9e9b', '#6fd0b8'], ['#e2604f', '#ff9a62'], ['#e9b84e', '#ffd98a'], ['#7a5bb5', '#c06ac0'], ['#e79aa9', '#ffc4a8'], ['#3d6fb0', '#62a8d0'], ['#efe2cf', '#ffe9d0'], ['#a83252', '#d8604a']];
+/** Paint for the crew's eight cars, in the order of CREW_CARS. */
+const CREW_COLORS = [['#e8702a', '#ffa040'], ['#8a1530', '#c8452a'], ['#d9dde6', '#b9c4ff'], ['#2f3bb0', '#a03fa8'], ['#14162e', '#40357a'], ['#0f6b63', '#3aa88a'], ['#c9a227', '#ff8f3a'], ['#4a0f22', '#8a2f3a']];
 
 export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   const full = detail === 'full';
@@ -72,7 +79,8 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   const floors: Floor[] = [];
   const doors: Door[] = [];
   const roofs: Block[] = [];
-  for (const [b, at] of [[makeSnackBar(solid, glow, room), SNACK_BAR], [makeGasStation(solid, glow, room), GAS_STATION]] as const) {
+  const station = makeGasStation(solid, glow, room, full);
+  for (const [b, at] of [[makeSnackBar(solid, glow, room, full), SNACK_BAR], [station, GAS_STATION]] as const) {
     scene.add(b.group);
     const world = <T extends Block>(q: T) => toWorld(q, at.x, at.z, at.turn);
     for (const d of b.doors) doors.push({ ...d, block: world(d.block) });
@@ -80,47 +88,41 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
     floors.push(...b.floors.map(world));
     roofs.push(...b.roofs.map(world));
   }
-  walls.push(...doors.map((d) => d.block));
-  const booth = makeBooth(solid, glow);
-  scene.add(booth.group, makeGate(solid, glow), makePolesAndLights(solid, glow));
+  const terrace = makeTerrace(full, solid, glow, grain, ground.mesh.material);
+  scene.add(terrace.group);
+  doors.push(terrace.gate);
+  walls.push(...terrace.walls, ...doors.map((d) => d.block));
+  const projector = makeProjector(env, glow, full);
+  scene.add(projector.group, makeGate(solid, glow), makePolesAndLights(solid, glow));
 
-  // Cars. The first three are the look-test heroes; the others fill the rows.
-  const bays = parkingBays();
-  const takenBy = new Map<number, [CarType, string]>([
-    [18, ['convertible', '#e2604f']],
-    [16, ['coupe', '#2f9e9b']],
-    [25, ['pickup', '#e9b84e']],
-  ]);
-  const types: CarType[] = ['coupe', 'convertible', 'pickup', 'coupe', 'convertible'];
-  const empty = new Set([2, 7, 12, 17, 19, 20, 21, 24, 26, 27, 28]);
-  const cars: ParkedCar[] = [];
-  const blocked: Circle[] = [];
-  bays.forEach((b, i) => {
-    if (empty.has(i)) return;
-    const [type, color] = takenBy.get(i) ?? [types[i % types.length], CAR_COLORS[(i * 3 + 1) % CAR_COLORS.length]];
-    const turn = b.turn + (rand() - 0.5) * 0.07;
-    cars.push({ type, color, x: b.x, z: b.z, turn });
-    for (const d of [-1.5, 0, 1.5]) blocked.push({ x: b.x + Math.sin(turn) * d, z: b.z + Math.cos(turn) * d, r: 1.35 });
-  });
-  // One customer at the pumps.
-  const stop = toWorld({ x: -6.6, z: 8, hx: 1, hz: 2.75, turn: Math.PI / 2 }, GAS_STATION.x, GAS_STATION.z, GAS_STATION.turn);
-  cars.push({ type: 'convertible', color: '#3fb5ae', x: stop.x, z: stop.z, turn: stop.turn });
-  walls.push(stop);
-  const carGroup = makeCars(cars, env, glow, full ? 0.7 : 0.45);
-  scene.add(carGroup);
-  scene.add(makeSpeakers(bays.map((b) => ({ x: b.x + Math.cos(b.turn) * 2.5, z: b.z - Math.sin(b.turn) * 2.5, turn: b.turn })), solid));
+  // Tables between the cars and by the snack bar.
+  scene.add(makeTables(env, glow, full));
+  // Cars. Where they stand is shared with the server, which decides who sits where.
+  const bays = BAYS;
+  const CHOSEN_COLORS: Record<number, number> = { 18: 1, 16: 0, 25: 2 };
+  const blocked: Circle[] = [...terrace.stones, ...TABLES.map((t) => ({ x: t.x, z: t.z, r: 0.72 })), ...STOOLS.map((t) => ({ x: t.x, z: t.z, r: 0.2 }))];
+  let bay = -1;
+  const fleet = makeCars(CARS.map((c, i) => {
+    if (c.crew) return { ...c, color: CREW_COLORS[i][0], second: CREW_COLORS[i][1] };
+    bay = bays.findIndex((b, k) => k > bay && Math.hypot(b.x - c.x, b.z - c.z) < 1);
+    const [color, second] = CAR_COLORS[bay < 0 ? 0 : (CHOSEN_COLORS[bay] ?? (bay * 3 + 1) % CAR_COLORS.length)];
+    for (const d of [-1.5, 0, 1.5]) blocked.push({ x: c.x + Math.sin(c.turn) * d, z: c.z + Math.cos(c.turn) * d, r: 1.35 });
+    return { ...c, color, second };
+  }), env, glow, full);
+  scene.add(fleet.group);
 
-  blocked.push({ x: BOOTH.x, z: BOOTH.z, r: 2.6 }, { x: -1, z: 47, r: 1.4 }, { x: 13, z: 47, r: 1.4 });
+  blocked.push(...projector.blocked, { x: -1, z: 47, r: 1.4 }, { x: 13, z: 47, r: 1.4 });
   for (let i = -5; i <= 5; i++) blocked.push({ x: i * 3, z: SCREEN.z + 1, r: 3.2 });
   const ct = Math.cos(SNACK_BAR.turn);
   const st = Math.sin(SNACK_BAR.turn);
 
-  const forecourt = toWorld({ x: 0, z: 2, hx: 16, hz: 9.5, turn: 0 }, GAS_STATION.x, GAS_STATION.z, GAS_STATION.turn);
+  const forecourt = toWorld({ x: 0.8, z: 0.5, hx: 14.5, hz: 11.5, turn: 0 }, GAS_STATION.x, GAS_STATION.z, GAS_STATION.turn);
   const keepClear = (x: number, z: number) =>
     inside(forecourt, x, z) ||
+    onCrewGround(x, z) ||
     bays.some((b) => Math.hypot(b.x - x, b.z - z) < 3.3) ||
-    Math.hypot(SNACK_BAR.x - 3 - x, SNACK_BAR.z - z) < 15 ||
-    Math.hypot(BOOTH.x - x, BOOTH.z - z) < 3.4 ||
+    Math.hypot(SNACK_BAR.x - 3 - x, SNACK_BAR.z - 2 - z) < 15 ||
+    Math.hypot(PROJECTOR.x - x, PROJECTOR.z - z) < 3.6 ||
     (Math.abs(x) < 17 && z < -34 && z > -48);
   scene.add(makePlants(full, keepClear));
 
@@ -133,7 +135,7 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
     const z = Math.sin(a) * r;
     if (!keepClear(x, z)) rocks.push({ x, z, s: lerp(0.18, 1, Math.pow(rand(), 2.4)) * 2.3, turn: rand() * 6.28, sink: 0.12 });
   }
-  for (const [x, z, s] of [[-20, -32, 1.5], [-23.5, -33.5, 2.2], [-18.6, -31.5, 0.7], [20, -33, 1.9], [24, -34.5, 1.2], [18, -31.8, 0.6], [29, -33, 1.5], [32, -34, 0.8], [-33, 25, 1.6]]) rocks.push({ x, z, s, turn: rand() * 6.28, sink: 0.15 });
+  for (const [x, z, s] of [[-20, -32, 1.5], [-23.5, -33.5, 2.2], [-18.6, -31.5, 0.7], [20, -33, 1.9], [24, -34.5, 1.2], [18, -31.8, 0.6], [29, -33, 1.5], [32, -34, 0.8], [-38, 31, 1.6]]) rocks.push({ x, z, s, turn: rand() * 6.28, sink: 0.15 });
   scene.add(scatter(boulderGeometry(4), new THREE.MeshLambertMaterial({ vertexColors: true }), rocks, true));
 
   // --- Light ---
@@ -177,14 +179,15 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   screenHalo.position.set(SCREEN.x, SCREEN.y, SCREEN.z - 5.5);
   const shopHalo = halo(20, '#ffa860', full ? 0.07 : 0.16);
   shopHalo.position.set(warm.position.x, 3.4, warm.position.z);
-  const lensHalo = halo(3.4, '#ffe3bd', 0.75);
-  lensHalo.position.set(BOOTH.x + 0.12, BOOTH.lensY, BOOTH.z - 2.1);
   const gasHalo = halo(20, '#ffa98a', full ? 0.07 : 0.14);
   gasHalo.position.set(GAS_STATION.x + 8 * Math.sin(GAS_STATION.turn), 3.2, GAS_STATION.z + 8 * Math.cos(GAS_STATION.turn));
-  scene.add(screenHalo, shopHalo, lensHalo, gasHalo);
+  scene.add(screenHalo, shopHalo, gasHalo);
 
   const rain = makeRain(full ? 1500 : 550, roofs);
-  scene.add(rain.rain);
+  /** The falling drops, and the splashes they make. */
+  const weather = new THREE.Group();
+  weather.add(rain.rain);
+  scene.add(weather);
 
   // Nothing that casts a shadow ever moves here, so draw the shadows once and keep them.
   renderer.shadowMap.autoUpdate = false;
@@ -192,6 +195,21 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   scene.traverse((o) => {
     o.updateMatrixWorld();
     o.matrixAutoUpdate = o instanceof THREE.Sprite;
+  });
+
+  const splashes = makeSplashes(renderer, scene, full);
+  weather.add(splashes.splashes);
+
+  /** A spot in the gas station, in world coordinates. */
+  const inStation = (p: { x: number; y: number; z: number }) => {
+    const w = toWorld({ x: p.x, z: p.z, hx: 0, hz: 0, turn: 0 }, GAS_STATION.x, GAS_STATION.z, GAS_STATION.turn);
+    return new THREE.Vector3(w.x, p.y, w.z);
+  };
+
+  /** Small goods in the shops, which nobody can make out from far away. */
+  const shelves: { mesh: THREE.Object3D; at: THREE.Vector3 }[] = [];
+  scene.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.name === STOCK) shelves.push({ mesh: o, at: new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()) });
   });
 
   const soft = new THREE.Color();
@@ -208,13 +226,24 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
       ground.setPicture(texture);
     },
     walls,
+    /** Sunny's ledge, the trying-on stage and the camera's place. Sunny faces the front; the stage faces the camera. */
+    dressing: { seat: inStation(station.seat), stage: inStation(station.stage), view: inStation(station.view), turn: GAS_STATION.turn },
     /** Height of the floor underfoot. */
-    floorAt: (x: number, z: number) => floors.reduce((y, f) => (inside(f, x, z) ? Math.max(y, f.lift) : y), 0),
+    floorAt: (x: number, z: number) => floors.reduce((y, f) => (inside(f, x, z) ? Math.max(y, f.lift) : y), onHill(x, z)),
+    /** True under a roof with its own painted light. */
+    indoors: (x: number, z: number) => floors.some((f) => inside(f, x, z)),
     /** Work the doors near a person. Returns a room that turned them away. */
     doors: (who: THREE.Vector3, dt: number) => moveDoors(doors, who, mayEnter, dt),
     scene,
+    /** Our own film, for when nobody is sharing. */
+    film: movie.canvas,
     blocked,
-    rain: rain.rain,
+    /** Finer cars near the visitor, lighter ones far away. */
+    near(eye: THREE.Vector3, dt: number) {
+      fleet.update(eye, dt);
+      for (const s of shelves) s.mesh.visible = s.at.distanceTo(eye) < (full ? 38 : 28);
+    },
+    rain: weather,
     setPixelRatio: stars.setRatio,
     update(time: number, dt: number) {
       if (source) soft.copy(shared.tint(dt));
@@ -226,8 +255,10 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
       spill.intensity = 78;
       screenHalo.material.color.copy(soft);
       sky.tick(time);
-      booth.tick(time, soft);
+      projector.tick(time, soft);
+      station.tick?.(time);
       rain.tick(time);
+      splashes.tick(time);
     },
   };
 }
