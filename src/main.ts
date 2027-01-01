@@ -178,6 +178,7 @@ async function start() {
   let since = last;
   let slowChecks = 0;
   let turnedAway: ReturnType<typeof world.doors>;
+  let sharpnessChanged = false;
   renderer.setAnimationLoop((now) => {
     const raw = now - last;
     last = now;
@@ -195,6 +196,11 @@ async function start() {
       if (test.elapsed >= TEST_SECONDS) finishTest(test.times);
     }
 
+    // Resizing wipes the picture, so it must happen just before a frame is drawn.
+    if (sharpnessChanged) {
+      sharpnessChanged = false;
+      resize();
+    }
     controls.update(dt);
     const refused = world.doors(camera.position, dt);
     if (refused !== turnedAway && refused) say(REFUSED[refused]);
@@ -215,7 +221,7 @@ async function start() {
         slowChecks = 0;
         if (ratio > Math.max(0.8, sharpest * 0.5)) {
           ratio = Math.max(0.8, sharpest * 0.5, ratio * 0.82);
-          resize();
+          sharpnessChanged = true;
         } else {
           bloom.enabled = false;
         }
