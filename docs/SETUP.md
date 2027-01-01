@@ -69,6 +69,16 @@ To try GIFs on your own computer first, make a file named `.env.local` in the pr
 KLIPY_KEY=your key here
 ```
 
+## 8. Let Cloudflare unlock the characters
+
+Some characters may be used on the site but not shared, so GitHub only gets locked copies. Cloudflare needs the key to open them. **Do this before you merge into `main`**, or the build stops and the old site stays up. Branch previews build without the key, using the shareable characters only.
+
+1. Open `.env.local` in the project folder and copy the value after `AVATAR_KEY=`. Keep a copy in your password manager too.
+2. In Cloudflare, open **Workers & Pages → alliance-aqw-theatres → Settings → Build**.
+3. Under **Build variables and secrets**, add `AVATAR_KEY` with the value, mark it as a secret and press **Save**. If you can choose between Production and Preview, use **Production**. This is a different list from the one with the Discord secrets.
+
+If you lose the key, run `node scripts/avatars/pack.mjs` after removing the `AVATAR_KEY` line. It makes a new key and locks everything again, as long as the `models` folder is still on your computer.
+
 ## Trying it on your own computer
 
 `npm run dev` runs the whole site at <http://localhost:8787> with a pretend Discord, so you can sign in as an owner, admin, staff or member without real accounts.

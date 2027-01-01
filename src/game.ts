@@ -112,8 +112,9 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const world = buildWorld(renderer, detail);
   world.rain.visible = !calm;
-  const crowd = new Crowd(world.floorAt);
+  const crowd = new Crowd(world.floorAt, full);
   world.scene.add(crowd.group);
+  const arrived = crowd.ready();
   const camera = new THREE.PerspectiveCamera(54, 1, 0.1, 1200);
 
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
@@ -374,6 +375,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
 
   // Draw everything once behind the title screen, even what is out of view, so
   // turning around for the first time never stutters.
+  await arrived;
   const culled: THREE.Object3D[] = [];
   world.scene.traverse((o) => {
     if (o.frustumCulled) culled.push(o);
@@ -419,7 +421,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     if (!test) report(now);
     crowd.hideOwn = controls.firstPerson;
     crowd.placeOwn(self, controls.body, controls.yaw, controls.touring ? 0 : controls.pace);
-    crowd.update(now, dt);
+    crowd.update(now, dt, camera.position);
     const refused = world.doors(controls.body, dt);
     if (refused !== turnedAway && refused) say(REFUSED[refused]);
     turnedAway = refused;

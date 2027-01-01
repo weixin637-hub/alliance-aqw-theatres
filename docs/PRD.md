@@ -175,10 +175,15 @@ The owner’s reference pictures set the mood: a purple dusk sky, red cliffs, pa
 ### Avatars and name tags
 
 - **Editor options for the first release:** 6 skin tones, 8 facial expressions, 10 hairstyles, a free hair-color picker, 12 outfits with color choices, and 12 accessories such as glasses, hats and headphones.
+- **Characters** are ready-made models by Quaternius, chosen because the first block-shaped avatars looked clunky: humans, elves and orcs, who share outfits, plus 7 monsters in 3 colors and 4 mechs in 5 colors, who don't wear outfits. Until the dressing room exists, each account gets one automatically and keeps it.
+- **What the packs allow today:** 2 outfit styles for each build in 3 colors, 6 hairstyles in any color, and no expressions. The options above need more packs or our own pieces.
+- **Files that may not be shared** (elves, orcs, monsters) are locked before they enter the public repository, and unlocked during the build. See `avatars/README.md`.
+- **Speed:** each kind of character is a separate small file (0.2 to 1.7 MB) that loads only when someone in the room uses it. Every character has three detail levels, and weaker devices use the lighter ones with smaller pictures.
 - Expressions can also be changed anywhere from a quick menu, without visiting the dressing room.
 - **Name tag above each head:** Discord profile picture, then display name, then clan server name underneath. Staff and admins get a small badge.
 - In a crowd, the nearest 20 people show full tags and the rest show only a picture. Tapping anyone shows their full tag.
 - Looks are saved to the account and return on the next visit.
+- Giants are shrunk to about 2 meters so nobody blocks the movie. Mechs have no sitting movement yet, which matters once cars have seats.
 
 ### Text chat
 
@@ -528,7 +533,7 @@ Of the 70 baseline safeguards, 48 are required, 3 are deferred and 19 don’t ap
 | 23 | Post-quantum key exchange | Provided by Cloudflare for browsers that support it; confirm at launch |
 | 24 | Encryption at rest | Provided by Cloudflare storage; confirm at launch |
 | 25 | Vetted cryptography | Built-in Web Crypto only; session IDs are stored hashed |
-| 27 | No secrets in code | Discord secret and owner ID live in Cloudflare secrets |
+| 27 | No secrets in code | Discord secret, owner ID and the key to the locked characters live in Cloudflare secrets |
 | 28 | Secret scanning | GitHub secret scanning with push protection |
 | 29 | Short-lived credentials | Cloudflare builds directly from GitHub, so no deploy token sits in GitHub |
 | 31 | Threat modelling | One page, reviewed at the start of each milestone |

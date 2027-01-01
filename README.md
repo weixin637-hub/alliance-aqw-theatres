@@ -14,7 +14,7 @@ Members of six allied Discord servers (Raven, Solaris, Vanaheim, Stormforged, Oa
 
 - **Watch together:** a host shares a browser tab, and it plays on the big screen for everyone.
 - **Text chat:** talk with emoji and GIFs in one shared box that saves nothing. Staff can delete messages and mute people.
-- **Custom avatars:** choose a face, hair, outfit and accessories.
+- **Custom avatars:** people, elves, orcs, monsters and mechs. Choosing your own look comes with the dressing room.
 - **Your own car:** pick a type, color and theme, then park it and share it with a friend.
 - **Food to throw:** grab popcorn, candy or tomatoes from the snack bar and aim at anything, including the screen.
 - **Fullscreen and quality options:** each viewer chooses what suits their device and connection.
@@ -53,7 +53,7 @@ Click **Enter the drive-in**, then move the mouse to look and use W A S D to wal
 
 To set up your own copy on Cloudflare, follow [the setup guide](docs/SETUP.md). Security decisions are in the [threat model](docs/THREAT-MODEL.md).
 
-All the models, signs and the short film on the screen are original and drawn in code.
+The world, signs and the short film on the screen are original and drawn in code. The characters are by [Quaternius](https://quaternius.com); see [avatars](avatars/README.md) for the packs and their licenses.
 
 ## Roadmap
 

@@ -7,3 +7,5 @@ dist/
 .dev.vars*
 .load/
 .env.local
+# Unlocked character files. Some may not be shared, so only the locked copies in avatars/ go to GitHub.
+/models/
