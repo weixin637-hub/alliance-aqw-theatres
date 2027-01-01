@@ -17,7 +17,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 ];
-const ALLIANCES = ['Raven', 'Solaris', 'Vanaheim', 'Stormforged', 'Oath'];
+const ALLIANCES = ['Raven', 'Solaris', 'Vanaheim', 'Stormforged', 'Oath', 'Alter'];
 
 let prepared: Promise<unknown> | undefined;
 /** Creates the tables the first time. Running it again changes nothing. */

@@ -76,7 +76,7 @@ export async function finishSignIn(req: Request, env: ReadyEnv) {
 /** "Which alliance are you from?" The answer is checked against what Discord said. */
 export async function chooseAlliance(env: ReadyEnv, viewer: Viewer, key: unknown, ip: string) {
   const alliance = typeof key === 'string' ? await env.DB.prepare(`SELECT key, label, enabled FROM alliances WHERE key = ?`).bind(key).first<{ key: string; label: string; enabled: number }>() : null;
-  if (!alliance) throw new Refusal(400, 'Pick one of the five alliances.');
+  if (!alliance) throw new Refusal(400, 'Pick one of the alliances on the list.');
   const owner = viewer.role === 'owner';
   if (!alliance.enabled && !owner) throw new Refusal(403, `${alliance.label} isn’t open yet. An admin has to switch it on first.`);
   if (!viewer.matches.includes(alliance.key) && !owner) {
