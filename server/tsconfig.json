@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022", "ES2022.Intl"], "types": ["@cloudflare/workers-types"] },
+  "include": [".", "../shared"]
+}

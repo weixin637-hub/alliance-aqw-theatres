@@ -262,6 +262,8 @@ export class Movie {
   readonly texture: THREE.CanvasTexture;
   /** The picture's overall colour, used to light the lot. */
   readonly tint = new THREE.Color(C.coral);
+  /** Words to show instead of the film, such as "Back soon". */
+  card = '';
   private readonly g: CanvasRenderingContext2D;
   private lastFrame = -1;
   private readonly target = new THREE.Color();
@@ -282,7 +284,7 @@ export class Movie {
     let t = time % total;
     let i = 0;
     while (t >= shots[i].length) t -= shots[i++].length;
-    this.target.set(shots[i].tint);
+    this.target.set(this.card ? '#9a78c8' : shots[i].tint);
     this.tint.lerp(this.target, 1 - Math.exp(-dt * 7));
     if (frame === this.lastFrame) return;
     this.lastFrame = frame;
@@ -290,7 +292,11 @@ export class Movie {
     const g = this.g;
     g.save();
     g.translate(0, Math.sin(frame * 1.7) * 0.7);
-    shots[i].draw(g, t);
+    if (this.card) {
+      gradient(g, ['#1a1646', '#5a3f92', '#d9778f']);
+      for (const [x, y, r] of stars) disc(g, x, y, r, 'rgba(255,240,220,.7)');
+      title(g, this.card, 'THE MOVIE IS PAUSED', '#fff3dc', 160);
+    } else shots[i].draw(g, t);
     g.restore();
     // Old film: a few specks and darker corners.
     const r = rng(frame);

@@ -60,9 +60,11 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide });
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
 
-  scene.add(makeGround(full ? 180 : 110, grain, movie.texture));
+  const ground = makeGround(full ? 180 : 110, grain, movie.texture);
+  scene.add(ground.mesh);
   scene.add(makeCliffs(full ? 1 : 0.62, grain));
-  scene.add(makeScreen(movie.texture, solid, glow));
+  const screen = makeScreen(movie.texture, solid, glow);
+  scene.add(screen.group);
 
   // Buildings people can go into. Their rooms carry their own lighting.
   const room = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -193,7 +195,18 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   });
 
   const soft = new THREE.Color();
+  const shared = new SharedPicture();
+  let source: HTMLVideoElement | undefined;
   return {
+    /** Put the shared movie on the big screen, or our own film when nobody is sharing. */
+    show(video: HTMLVideoElement | undefined, card = '') {
+      movie.card = card;
+      if (video === source) return;
+      source = video;
+      const texture = video ? shared.use(video) : movie.texture;
+      screen.setPicture(texture);
+      ground.setPicture(texture);
+    },
     walls,
     /** Height of the floor underfoot. */
     floorAt: (x: number, z: number) => floors.reduce((y, f) => (inside(f, x, z) ? Math.max(y, f.lift) : y), 0),
@@ -204,8 +217,11 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
     rain: rain.rain,
     setPixelRatio: stars.setRatio,
     update(time: number, dt: number) {
-      movie.update(time, dt);
-      soft.copy(movie.tint);
+      if (source) soft.copy(shared.tint(dt));
+      else {
+        movie.update(time, dt);
+        soft.copy(movie.tint);
+      }
       spill.color.copy(soft);
       spill.intensity = 78;
       screenHalo.material.color.copy(soft);
@@ -214,5 +230,40 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
       rain.tick(time);
     },
   };
+}
+/** Most light a scene may throw on the lot; about the same as our own film's sunset. */
+const BRIGHTEST = 0.38;
+
+/** The host's shared screen as a picture, and its overall colour for lighting the lot. */
+class SharedPicture {
+  private texture?: THREE.VideoTexture;
+  private readonly small = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d', { willReadFrequently: true })!;
+  private readonly now = new THREE.Color(C.coral);
+  private readonly goal = new THREE.Color(C.coral);
+  private wait = 0;
+
+  use(video: HTMLVideoElement) {
+    this.texture?.dispose();
+    this.texture = new THREE.VideoTexture(video);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    return this.texture;
+  }
+  tint(dt: number) {
+    const video = this.texture?.image as HTMLVideoElement | undefined;
+    this.wait -= dt;
+    if (this.wait < 0 && video && video.readyState >= 2) {
+      this.wait = 0.2;
+      this.small.drawImage(video, 0, 0, 8, 8);
+      const d = this.small.getImageData(0, 0, 8, 8).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i++) if (i % 4 < 3) sum[i % 4] += d[i] / 255 / 64;
+      // Dark scenes still leave a little light, so nobody is lost in the lot.
+      this.goal.setRGB(sum[0] * 1.1 + 0.05, sum[1] * 1.1 + 0.05, sum[2] * 1.1 + 0.07, THREE.SRGBColorSpace);
+      // A mostly white scene must not floodlight everything around the screen.
+      const light = this.goal.r * 0.2126 + this.goal.g * 0.7152 + this.goal.b * 0.0722;
+      if (light > BRIGHTEST) this.goal.multiplyScalar(BRIGHTEST / light);
+    }
+    return this.now.lerp(this.goal, 1 - Math.exp(-dt * 6));
+  }
 }
 export type World = ReturnType<typeof buildWorld>;
