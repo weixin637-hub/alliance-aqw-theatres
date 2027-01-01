@@ -76,6 +76,8 @@ Movie control is its own switch, so an admin can manage servers without being ab
 | Action | Member | Staff | Admin | Admin + movie control | Owner |
 | --- | --- | --- | --- | --- | --- |
 | Walk, sit, customize, throw food | Yes | Yes | Yes | Yes | Yes |
+| Go inside the gas station shop | Yes | Yes | Yes | Yes | Yes |
+| Go inside the snack bar | – | Yes | Yes | Yes | Yes |
 | Choose own movie quality | Yes | Yes | Yes | Yes | Yes |
 | Use the 8 staff places | – | Yes | Yes | Yes | Yes |
 | Remove a person, pause food throwing | – | Yes | Yes | Yes | Yes |
@@ -145,14 +147,15 @@ People enter with Discord only, and the server decides who fits before anything 
 
 ## The drive-in world
 
-The world is one 3D desert scene at dusk that everyone shares, with five places to visit and the movie screen visible from the parking lot.
+The world is one 3D desert scene at dusk that everyone shares, with six places to visit and the movie screen visible from the parking lot.
 
 | Place | What people do there |
 | --- | --- |
 | Entrance gate | Arrive and see a short controls guide |
 | Parking lot and screen | Watch standing or seated in a car |
 | Dressing room | Change face, hair, outfit and accessories |
-| Snack bar | Pick popcorn, candy, junk food, or fruit and vegetables |
+| Snack bar | Order popcorn, candy, junk food, or fruit and vegetables at the counter. Staff, admins and the owner can also go inside through the staff door |
+| Gas station | Beside the snack bar. Walk past the pumps and go inside the shop, which is open to everyone. Its design will change over time |
 | Garage | Choose and customize a car |
 
 ### Look and feel
@@ -163,7 +166,7 @@ The owner’s reference pictures set the mood: a purple dusk sky, red cliffs, pa
 - **Lighting is baked.** Shadows and glow are worked out in advance and saved into the scene, which keeps phones fast. The movie screen’s light on the ground is the one effect that changes live.
 - **Simplified on purpose:** wet-ground reflections, grass and rock detail.
 - **Two detail levels.** The full version downloads up to 30 MB and the light version up to 12 MB. Weaker phones get the light one automatically, and anyone can switch.
-- **Camera:** behind the avatar’s shoulder. Drag to look around, and pinch or scroll to zoom.
+- **Camera:** behind the avatar’s shoulder. On a computer, the view and the avatar turn as the mouse moves, with no button held; on a phone, drag to look around. Pinch or scroll to zoom.
 
 ### Avatars and name tags
 
@@ -243,7 +246,7 @@ Looking at the movie screen brings up a small “Fullscreen” button. If it isn
 
 ### Phones and tablets
 
-- Move with a thumb joystick or by tapping a spot, and drag elsewhere to look around. Large buttons for sit, throw and expressions sit under the other thumb. On a computer: WASD or arrow keys, plus mouse aim.
+- Move with a thumb joystick or by tapping a spot, and drag elsewhere to look around. Large buttons for sit, throw and expressions sit under the other thumb. On a computer: WASD or arrow keys, and moving the mouse turns the view without holding a button. Browsers need one click first, so “Enter the drive-in” gives the mouse to the view, and Esc brings the cursor back.
 - Works in portrait and landscape. A “Watch” view enlarges the movie but keeps a strip of the world visible, unlike fullscreen, which hides the world.
 - Buttons are at least 44 × 44 pixels and avoid the notch and home bar.
 - Weaker phones automatically get the light version, with fewer decorations and shorter effects.
@@ -421,6 +424,7 @@ Milestone 3 is the first public release. If the movie relay fails its test in mi
 - [ ] A member who sends fake movie video or a fake movie-control message from the browser console is refused, and it is logged.
 - [ ] Switching off an allied server removes its members within 60 seconds.
 - [ ] Name tags show picture, display name and clan name, including names with emoji and non-English letters.
+- [ ] A member cannot walk into the snack bar, even by sending fake positions from the browser console. Staff, admins and the owner can.
 - [ ] Avatar, food, seating and car changes appear to everyone within 1 second.
 - [ ] When the host pauses, plays or skips, every viewer sees it within 8 seconds, and viewers stay within 2 seconds of each other.
 - [ ] Everything works by touch on an iPhone, an Android phone and a tablet.
