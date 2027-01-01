@@ -1,9 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ARRIVE, insideSnackBar, WALK_RADIUS, WALK_SPEED } from '../shared/layout.ts';
 import {
-  CLOSE, HOLD_MS, MAX_MESSAGES_PER_SECOND, MAX_ROOM_MESSAGE, packSteps, PLACES, readRoomMessage, STALE_MS, TICKS_PER_SECOND,
-  type Person, type Role, type RoomToClient, type Step,
+  CHAT_BURST, CHAT_EVERY_MS, CLOSE, GIF_COST, HOLD_MS, MAX_CHAT, MAX_MESSAGES_PER_SECOND, MAX_ROOM_MESSAGE, outranks, packSteps, PLACES, readRoomMessage, STALE_MS, TICKS_PER_SECOND,
+  type Gif, type Person, type Role, type RoomToClient, type Step,
 } from '../shared/protocol.ts';
+import { cleanText } from '../shared/text.ts';
 import { findViewer, record, sha256, type Viewer } from './db.ts';
 import { isReady, securityLog, theMovie, type Env, type ReadyEnv } from './env.ts';
 
@@ -28,13 +29,16 @@ interface Seat {
   x: number;
   z: number;
   r: number;
+  /** Numbers of their latest chat messages, so they can delete their own. */
+  said: number[];
 }
-interface Hold { n: number; kind: 'member' | 'staff'; x: number; z: number; r: number; until: number }
+interface Hold { n: number; kind: 'member' | 'staff'; x: number; z: number; r: number; said?: number[]; until: number }
 /** Changes many times a second, so it lives in memory only. */
-interface Pace { at: number; distance: number; tokens: number; strikes: number; heard: number }
+interface Pace { at: number; distance: number; tokens: number; strikes: number; heard: number; talk: number; talked: number }
 
 const RECHECK_MS = 30 * 60_000;
 const PER_ADDRESS = 10;
+const OWN_MESSAGES = 20;
 /** The free plan allows 100,000 requests a day, and 20 messages count as one. Part is kept for the movie. */
 const DAILY_MESSAGES = 90_000 * 20;
 const SLOW_AT = 0.7;
@@ -43,6 +47,9 @@ export class LiveRoom extends DurableObject<Env> {
   private readonly people = new Map<WebSocket, Seat>();
   private readonly paces = new Map<WebSocket, Pace>();
   private holds: Record<string, Hold> = {};
+  /** Who can't write in chat, and until when. Kept by account, so coming back doesn't lift it. */
+  private mutes: Record<string, number> = {};
+  private lastSaid = 0;
   private readonly moved = new Map<number, Step>();
   private ticking = false;
   private used = { day: '', messages: 0 };
@@ -58,6 +65,7 @@ export class LiveRoom extends DurableObject<Env> {
     }
     void ctx.blockConcurrencyWhile(async () => {
       this.holds = (await ctx.storage.get<Record<string, Hold>>('holds')) ?? {};
+      this.mutes = (await ctx.storage.get<Record<string, number>>('mutes')) ?? {};
       this.used = (await ctx.storage.get<typeof this.used>('used')) ?? this.used;
       this.slow = this.used.day === today() && this.used.messages > DAILY_MESSAGES * SLOW_AT;
     });
@@ -79,7 +87,7 @@ export class LiveRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(ws);
 
     const now = Date.now();
-    const base = { id: viewer.id, hash: viewer.hash, name: viewer.name, pic: viewer.pic, tag: viewer.tag, role: viewer.role, tools: viewer.tools, ip, seed, joined: now, checked: now };
+    const base = { id: viewer.id, hash: viewer.hash, name: viewer.name, pic: viewer.pic, tag: viewer.tag, role: viewer.role, tools: viewer.tools, ip, seed, joined: now, checked: now, said: [] as number[] };
     // One account holds one place: a second tab takes over from the first.
     const earlier = [...this.people].find(([, s]) => s.id === viewer.id);
     let place: Pick<Seat, 'n' | 'kind' | 'x' | 'z' | 'r'> | undefined;
@@ -88,12 +96,16 @@ export class LiveRoom extends DurableObject<Env> {
       this.forget(old);
       if (seat.kind !== 'wait') {
         place = seat;
+        base.said = seat.said ?? [];
         this.tell({ t: 'leave', n: seat.n }, ws);
       } else base.joined = seat.joined; // keep their turn in the queue
       shut(old, CLOSE.moved, 'Opened somewhere else');
     }
     const hold = this.holds[viewer.id];
-    if (!place && hold && hold.until > now) place = hold;
+    if (!place && hold && hold.until > now) {
+      place = hold;
+      base.said = hold.said ?? [];
+    }
     if (hold) {
       delete this.holds[viewer.id];
       this.saveHolds();
@@ -102,7 +114,8 @@ export class LiveRoom extends DurableObject<Env> {
     const seat: Seat = { ...base, ...(place ? { n: place.n, kind: place.kind, x: place.x, z: place.z, r: place.r } : { n: -1, kind: 'wait' as const, x: 0, z: 0, r: 0 }) };
     this.people.set(ws, seat);
     this.admit(ws, seat);
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + 30_000);
+    // With nobody here, the next check may be hours away, when a mute ends.
+    if (((await this.ctx.storage.getAlarm()) ?? Infinity) > now + 30_000) await this.ctx.storage.setAlarm(now + 30_000);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -128,6 +141,9 @@ export class LiveRoom extends DurableObject<Env> {
     const others = [...this.people.values()].filter((s) => s.kind !== 'wait' && s !== seat).map(asPerson);
     send(ws, { t: 'in', n: seat.n, people: [asPerson(seat), ...others], slow: this.slow });
     this.tell({ t: 'join', p: asPerson(seat) }, ws);
+    const muted = this.mutedFor(seat.id);
+    if (muted) send(ws, { t: 'muted', ms: muted });
+    if (muted || (seat.tools && Object.keys(this.mutes).length)) this.tellMutes();
   }
   private tellWaiting() {
     [...this.people].filter(([, s]) => s.kind === 'wait').sort((a, b) => a[1].joined - b[1].joined).forEach(([ws], i) => send(ws, { t: 'wait', pos: i + 1 }));
@@ -168,6 +184,11 @@ export class LiveRoom extends DurableObject<Env> {
     }
     if (seat.kind === 'wait') return;
     if (m.t === 'kick') return this.kick(ws, seat, m.n);
+    if (m.t === 'say') return this.say(ws, seat, pace, now, m.text);
+    if (m.t === 'gif') return this.say(ws, seat, pace, now, '', m.gif);
+    if (m.t === 'erase') return this.erase(ws, seat, m.i);
+    if (m.t === 'clear') return this.clear(ws, seat);
+    if (m.t === 'mute') return this.mute(ws, seat, m.n, m.min);
     this.move(ws, seat, pace, m, now);
   }
 
@@ -200,15 +221,66 @@ export class LiveRoom extends DurableObject<Env> {
     for (const [ws, seat] of this.people) if (seat.kind !== 'wait') raw(ws, packed);
   }
 
-  private async kick(ws: WebSocket, by: Seat, n: number) {
-    const target = [...this.people].find(([, s]) => s.n === n && s.kind !== 'wait');
-    const rank: Record<Role, number> = { member: 0, staff: 1, admin: 2, owner: 3 };
+  // ---- Chat: passed on to everyone inside, and written down nowhere ----
+  private say(ws: WebSocket, seat: Seat, pace: Pace, now: number, raw: string, gif?: Gif) {
+    const ms = this.mutedFor(seat.id);
+    if (ms) return send(ws, { t: 'muted', ms });
+    const text = cleanText(raw, MAX_CHAT);
+    if (!text && !gif) return;
+    const cost = gif ? GIF_COST : 1;
+    pace.talk = Math.min(CHAT_BURST, pace.talk + (now - pace.talked) / CHAT_EVERY_MS);
+    pace.talked = now;
+    if (pace.talk < cost) return send(ws, { t: 'fast' });
+    pace.talk -= cost;
+    // The clock only moves forward, so numbers stay unique even after the room has slept.
+    const i = (this.lastSaid = Math.max(now, this.lastSaid + 1));
+    seat.said = [...(seat.said ?? []), i].slice(-OWN_MESSAGES);
+    ws.serializeAttachment(seat);
+    this.tell({ t: 'say', i, n: seat.n, name: seat.name, tag: seat.tag, role: seat.role, text, gif });
+  }
+  private async erase(ws: WebSocket, by: Seat, i: number) {
+    if (by.said?.includes(i)) return this.tell({ t: 'gone', i });
+    if (!by.tools) return this.refuse(ws, by, 'refused-chat-delete');
+    const author = [...this.people.values()].find((s) => s.said?.includes(i));
+    this.tell({ t: 'gone', i });
+    await record(this.env as ReadyEnv, by.name, 'Deleted a chat message', author ? `From ${author.name}` : 'From someone who has left');
+  }
+  private async clear(ws: WebSocket, by: Seat) {
+    if (!by.tools) return this.refuse(ws, by, 'refused-chat-clear');
+    this.tell({ t: 'gone' });
+    await record(this.env as ReadyEnv, by.name, 'Cleared the chat', 'All messages');
+  }
+  private async mute(ws: WebSocket, by: Seat, n: number, minutes: number) {
+    const target = this.at(n);
     if (!target) return;
-    if (!by.tools || rank[by.role] <= rank[target[1].role]) {
-      securityLog('refused-removal', { who: by.id, ip: by.ip });
-      this.pace(ws, by, Date.now()).strikes += 5;
-      return;
-    }
+    const [to, { id, name, role }] = target;
+    if (!by.tools || !outranks(by.role, role)) return this.refuse(ws, by, 'refused-mute');
+    if (minutes) this.mutes[id] = Date.now() + minutes * 60_000;
+    else delete this.mutes[id];
+    await this.ctx.storage.put('mutes', this.mutes);
+    send(to, { t: 'muted', ms: minutes * 60_000 });
+    this.tellMutes();
+    await record(this.env as ReadyEnv, by.name, minutes ? 'Muted a person in chat' : 'Let a person chat again', minutes ? `${name}, ${minutes} minutes` : name);
+  }
+  private mutedFor(id: string) {
+    return Math.max(0, (this.mutes[id] ?? 0) - Date.now());
+  }
+  private tellMutes() {
+    const list = [...this.people.values()].filter((s) => s.kind !== 'wait' && this.mutedFor(s.id)).map((s) => ({ n: s.n, ms: this.mutedFor(s.id) }));
+    for (const [ws, seat] of this.people) if (seat.tools && seat.kind !== 'wait') send(ws, { t: 'mutes', list });
+  }
+
+  private at(n: number) {
+    return [...this.people].find(([, s]) => s.n === n && s.kind !== 'wait');
+  }
+  private refuse(ws: WebSocket, by: Seat, event: string) {
+    securityLog(event, { who: by.id, ip: by.ip });
+    this.pace(ws, by, Date.now()).strikes += 5;
+  }
+  private async kick(ws: WebSocket, by: Seat, n: number) {
+    const target = this.at(n);
+    if (!target) return;
+    if (!by.tools || !outranks(by.role, target[1].role)) return this.refuse(ws, by, 'refused-removal');
     const env = this.env as ReadyEnv;
     const { id, name } = target[1];
     this.remove(id, CLOSE.removed, 'Removed by staff');
@@ -228,7 +300,7 @@ export class LiveRoom extends DurableObject<Env> {
     if (!seat) return;
     this.forget(ws);
     if (seat.kind === 'wait') return this.tellWaiting();
-    if (hold) this.holds[seat.id] = { n: seat.n, kind: seat.kind, x: seat.x, z: seat.z, r: seat.r, until: Date.now() + HOLD_MS };
+    if (hold) this.holds[seat.id] = { n: seat.n, kind: seat.kind, x: seat.x, z: seat.z, r: seat.r, said: seat.said, until: Date.now() + HOLD_MS };
     this.saveHolds();
     this.tell({ t: 'leave', n: seat.n });
     if (!hold) this.fillPlaces();
@@ -257,7 +329,12 @@ export class LiveRoom extends DurableObject<Env> {
     this.saveHolds();
     this.fillPlaces();
     await this.ctx.storage.put('used', this.used);
-    if (this.people.size || Object.keys(this.holds).length) await this.ctx.storage.setAlarm(Math.min(now + 30_000, ...Object.values(this.holds).map((h) => h.until + 50)));
+    const ended = Object.keys(this.mutes).filter((id) => this.mutes[id] <= now);
+    for (const id of ended) delete this.mutes[id];
+    if (ended.length) await this.ctx.storage.put('mutes', this.mutes);
+    const next = [...Object.values(this.holds).map((h) => h.until + 50), ...Object.values(this.mutes).map((until) => until + 50)];
+    if (this.people.size) next.push(now + 30_000);
+    if (next.length) await this.ctx.storage.setAlarm(Math.min(...next));
   }
 
   private async recheck(ws: WebSocket, seat: Seat) {
@@ -306,7 +383,7 @@ export class LiveRoom extends DurableObject<Env> {
   // ---- Helpers ----
   private pace(ws: WebSocket, seat: Seat, now: number) {
     let p = this.paces.get(ws);
-    if (!p) this.paces.set(ws, (p = { at: now, distance: 3, tokens: MAX_MESSAGES_PER_SECOND, strikes: 0, heard: Math.max(seat.joined, now - 1000) }));
+    if (!p) this.paces.set(ws, (p = { at: now, distance: 3, tokens: MAX_MESSAGES_PER_SECOND, strikes: 0, heard: Math.max(seat.joined, now - 1000), talk: CHAT_BURST, talked: now }));
     return p;
   }
   /** Near the daily limit everyone sends and receives half as often, instead of the room stopping. */

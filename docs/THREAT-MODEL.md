@@ -1,6 +1,6 @@
 # Threat model
 
-One page, reviewed at the start of each milestone. Last reviewed for Milestone 1 on 1 January 2027.
+One page, reviewed at the start of each milestone. Last reviewed for text chat and GIFs on 1 January 2027.
 
 **What we protect:** members' Discord identity, the staff list, the big screen, and the free daily limits.
 
@@ -16,10 +16,18 @@ One page, reviewed at the start of each milestone. Last reviewed for Milestone 1
 | Member calling admin actions | Role and two-factor checked on the server every time | Yes |
 | Teleporting or walking into the snack bar | The room checks distance, map edges and the staff room | Yes |
 | Flooding the room | 1 KB and 8 messages a second each, 10 connections an address, repeat offenders disconnected | Partly |
-| Code hidden in a Discord name | Cleaned on the server and shown only as text | Yes |
+| Chat spam | 280 characters, 5 at once, then one every 2 seconds; staff can delete, clear and mute | Yes |
+| Writing under someone else's name or badge | The room adds the name and role itself and ignores any sent along | Yes |
+| Escaping a mute by leaving and coming back | Kept by account on the server until it ends | Yes |
+| Member deleting, clearing or muting | Role and two-factor checked by the room; refusals logged | Yes |
+| A “GIF” that is really a tracker or another site's picture | The room accepts only KLIPY's picture servers, and the page's security policy blocks the rest | Yes |
+| Scam links in chat | Shown as plain text, never clickable | By design |
+| Code hidden in a Discord name or chat message | Cleaned on the server and shown only as text | Yes |
 | Slipping past the waiting list into the movie | The relay asks the room whether the person has a place | Yes |
 | Branch test links reaching real data | They have no database or secrets, so sign-in stays off | By design |
 
 **Accepted for now:** a member can walk through a wall with a changed browser, except into the snack bar. It gains them nothing. The snack bar check covers the room itself, not the counter.
+
+**Also accepted:** signed-in members' browsers can see the KLIPY key, because KLIPY requires browsers to search directly. Someone could use up its searches, which would only pause GIFs. A member with a changed browser could also send a KLIPY GIF that the strict filter hides; staff can delete it and mute them.
 
 **Before launch (Milestone 3):** ZAP scan, CodeQL, Dependabot, secret scanning, `security.txt`, incident plan.

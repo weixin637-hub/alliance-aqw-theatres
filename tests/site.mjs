@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import { packPiece, unpackSteps } from '../shared/protocol.ts';
-import { Client, pause } from '../scripts/client.mjs';
+import { Client, pause, SITE } from '../scripts/client.mjs';
 import { makeSessions } from '../scripts/load-test.mjs';
 import { PEOPLE, SERVERS } from '../scripts/pretend-discord.mjs';
+
+// To test a separate copy, set SITE to its address and STATE to its --persist-to folder.
+const runSql = (file) => execSync(`npx wrangler d1 execute DB --local --file ${file}${process.env.STATE ? ` --persist-to "${process.env.STATE}"` : ''}`, { stdio: 'pipe' });
 
 let failed = 0;
 async function check(name, run) {
@@ -48,7 +51,7 @@ await check('sign-in cookie is protected, and Discord’s token is cancelled', a
   assert.ok(!JSON.stringify(await c.api('me')).match(/token|guild|299999/));
 });
 await check('a sign-in reply that was not asked for is refused', async () => {
-  const r = await fetch('http://127.0.0.1:8787/auth/callback?code=abc&state=made-up', { redirect: 'manual', headers: { Cookie: '__Host-signin=other.value' } });
+  const r = await fetch(`${SITE}/auth/callback?code=abc&state=made-up`, { redirect: 'manual', headers: { Cookie: '__Host-signin=other.value' } });
   assert.equal(r.headers.get('location'), '/?signin=expired');
 });
 await check('wrong alliance is refused with a reason, and they can pick again', async () => {
@@ -197,6 +200,110 @@ await check('a member cannot walk into the snack bar; staff can', async () => {
   assert.equal(member, true);
   assert.equal(staff, false);
 });
+const said = (text) => (m) => m.t === 'say' && m.text === text;
+await check('a chat message reaches everyone clean, under the real name, and newcomers see no old ones', async () => {
+  const [a, b] = [(await as('raven', 'raven')).open('/live'), (await as('oath', 'oath')).open('/live')];
+  const { n } = await a.until(isIn);
+  await b.until(isIn);
+  a.say({ t: 'say', text: ' <b>Hi</b>\u202E 🍿👨‍👩‍👧\n王 ', name: 'Astral Owner', role: 'owner', n: 57 });
+  const m = await b.until((x) => x.t === 'say');
+  assert.deepEqual([m.text, m.name, m.role, m.tag, m.n], ['<b>Hi</b> 🍿👨‍👩‍👧 王', PEOPLE.raven.name, 'member', 'Raven', n]);
+  await a.until(said(m.text));
+  for (const bad of ['   ', '\u200B\u202E', 'x'.repeat(281), 5]) a.say({ t: 'say', text: bad });
+  await pause(300);
+  assert.equal(b.got.filter((x) => x.t === 'say').length, 1);
+  const late = (await as('staff', 'solaris')).open('/live');
+  await late.until(isIn);
+  await pause(300);
+  assert.ok(!late.got.some((x) => x.t === 'say'));
+  await Promise.all([a.bye(), b.bye(), late.bye()]);
+});
+await check('writing too fast is stopped, and works again after a pause', async () => {
+  const [a, b] = [(await as('raven', 'raven')).open('/live'), (await as('oath', 'oath')).open('/live')];
+  await Promise.all([a.until(isIn), b.until(isIn)]);
+  for (let i = 0; i < 8; i++) a.say({ t: 'say', text: `spam ${i}` });
+  await a.until((m) => m.t === 'fast');
+  await pause(300);
+  assert.equal(b.got.filter((m) => m.t === 'say').length, 5);
+  await pause(2000);
+  a.say({ t: 'say', text: 'calm again' });
+  await b.until(said('calm again'));
+  await Promise.all([a.bye(), b.bye()]);
+});
+await check('GIFs pass only from KLIPY, count double, and follow mutes; the key goes to people who chose an alliance', async () => {
+  assert.equal((await new Client().api('me')).gifs, undefined);
+  const [a, b] = [(await as('raven', 'raven')).open('/live'), (await as('oath', 'oath')).open('/live')];
+  await Promise.all([a.until(isIn), b.until(isIn)]);
+  const gif = { url: 'https://static.klipy.com/ii/ab/cd/one.webp', still: 'https://static.klipy.com/ii/ab/cd/one.jpg', w: 220, h: 150, alt: 'Popcorn' };
+  a.say({ t: 'gif', gif: { ...gif, url: 'https://evil.example/track.webp' } });
+  a.say({ t: 'say', text: 'hello', gif });
+  for (let i = 0; i < 3; i++) a.say({ t: 'gif', gif });
+  await a.until((m) => m.t === 'fast');
+  await pause(300);
+  const got = b.got.filter((m) => m.t === 'say');
+  assert.deepEqual(got.map((m) => m.gif?.url ?? m.text), ['hello', gif.url, gif.url]);
+  assert.equal(got[1].name, PEOPLE.raven.name);
+  await Promise.all([a.bye(), b.bye()]);
+});
+await check('members delete only their own messages, also after reconnecting; staff delete any and clear all', async () => {
+  const ra = await as('raven', 'raven');
+  const [a, o, s] = [ra.open('/live'), (await as('oath', 'oath')).open('/live'), (await as('staff', 'solaris')).open('/live')];
+  await Promise.all([a, o, s].map((l) => l.until(isIn)));
+  a.say({ t: 'say', text: 'mine' });
+  a.say({ t: 'say', text: 'second' });
+  const [one, two] = [await o.until(said('mine')), await o.until(said('second'))];
+  o.say({ t: 'erase', i: one.i });
+  o.say({ t: 'clear' });
+  await pause(300);
+  assert.ok(!a.got.some((m) => m.t === 'gone'));
+  a.ws.close();
+  await pause(300);
+  const again = ra.open('/live');
+  await again.until(isIn);
+  again.say({ t: 'erase', i: one.i });
+  await o.until((m) => m.t === 'gone' && m.i === one.i);
+  s.say({ t: 'erase', i: two.i });
+  await o.until((m) => m.t === 'gone' && m.i === two.i);
+  s.say({ t: 'clear' });
+  await o.until((m) => m.t === 'gone' && m.i === undefined);
+  await pause(300);
+  const { history } = await owner.api('admin');
+  assert.ok(history.some((h) => h.action === 'Deleted a chat message' && h.who === PEOPLE.staff.name && h.detail === `From ${PEOPLE.raven.name}`));
+  assert.ok(history.some((h) => h.action === 'Cleared the chat'));
+  assert.ok(!JSON.stringify(history).includes('second'), 'message text must not be stored');
+  await Promise.all([again.bye(), o.bye(), s.bye()]);
+});
+await check('a mute stops chat, survives rejoining, stays private to staff, and can be lifted', async () => {
+  const ra = await as('raven', 'raven');
+  const [a, o, s, x] = [ra.open('/live'), (await as('oath', 'oath')).open('/live'), (await as('staff', 'solaris')).open('/live'), (await as('nomfa', 'solaris')).open('/live')];
+  const [me, other, staff] = await Promise.all([a, o, s, x].map((l) => l.until(isIn)));
+  // A member, and an admin without two-factor, can't mute. Staff can't mute each other.
+  o.say({ t: 'mute', n: me.n, min: 10 });
+  x.say({ t: 'mute', n: me.n, min: 10 });
+  s.say({ t: 'mute', n: staff.n, min: 10 });
+  await pause(300);
+  a.say({ t: 'say', text: 'still here' });
+  await o.until(said('still here'));
+  s.say({ t: 'mute', n: me.n, min: 10 });
+  const note = await a.until((m) => m.t === 'muted');
+  assert.ok(note.ms > 590_000 && note.ms <= 600_000);
+  assert.equal((await s.until((m) => m.t === 'mutes')).list[0].n, me.n);
+  a.say({ t: 'say', text: 'hidden' });
+  await a.bye();
+  const back = ra.open('/live');
+  const { n } = await back.until(isIn);
+  await back.until((m) => m.t === 'muted');
+  back.say({ t: 'say', text: 'hidden' });
+  await pause(300);
+  assert.ok(![o, s].some((l) => l.got.some(said('hidden'))));
+  assert.ok(!o.got.some((m) => m.t === 'mutes') && !x.got.some((m) => m.t === 'mutes'));
+  s.say({ t: 'mute', n, min: 0 });
+  await back.until((m) => m.t === 'muted' && m.ms === 0);
+  back.say({ t: 'say', text: 'thank you' });
+  await o.until(said('thank you'));
+  assert.ok(other.n !== n);
+  await Promise.all([back, o, s, x].map((l) => l.bye()));
+});
 await check('staff can remove a member, who is signed out; a member cannot remove anyone', async () => {
   const m = await as('raven', 'raven');
   const [s, l] = [(await as('staff', 'solaris')).open('/live'), m.open('/live')];
@@ -237,7 +344,7 @@ await check('50 members fill up, 51 waits, 8 staff still enter, and one place go
   const s = makeSessions(53, 9);
   fs.mkdirSync('.load', { recursive: true });
   fs.writeFileSync('.load/site-test.sql', s.add);
-  execSync('npx wrangler d1 execute DB --local --file .load/site-test.sql', { stdio: 'pipe' });
+  runSql('.load/site-test.sql');
   const open = (p) => new Client(undefined, p.cookie).open('/live');
   const members = s.people.filter((p) => p.role === 'member');
   const staff = s.people.filter((p) => p.role === 'staff');
@@ -255,6 +362,9 @@ await check('50 members fill up, 51 waits, 8 staff still enter, and one place go
   assert.equal((await ninth.until((m) => m.t === 'wait')).pos, 3);
   const usage = (await owner.api('admin')).usage;
   assert.deepEqual([usage.members, usage.staff, usage.waiting], [50, 8, 3]);
+  third.say({ t: 'say', text: 'from the queue' });
+  await pause(300);
+  assert.ok(!inside[0].got.some((m) => m.t === 'say'));
   // When a member leaves, the person who waited longest goes in.
   await inside[0].bye();
   const waiter = pair[first.findIndex((m) => m.t === 'wait')];
@@ -268,7 +378,7 @@ await check('50 members fill up, 51 waits, 8 staff still enter, and one place go
   await again.until(isIn);
   await Promise.all([...inside.slice(2), ...pair, third, again, ...crew, ninth].map((l) => l.bye()));
   fs.writeFileSync('.load/site-test.sql', s.remove);
-  execSync('npx wrangler d1 execute DB --local --file .load/site-test.sql', { stdio: 'pipe' });
+  runSql('.load/site-test.sql');
 });
 
 console.log(failed ? `\n${failed} failed` : '\nAll passed');

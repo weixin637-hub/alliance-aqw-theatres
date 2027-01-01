@@ -28,12 +28,12 @@ export function makeSessions(members, staff) {
 
 const middle = (list, p = 0.5) => (list.length ? [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))] : NaN);
 
-async function run(site, minutes, walking) {
+async function run(site, minutes, walking, chat) {
   const people = JSON.parse(fs.readFileSync('.load/people.json', 'utf8'));
   const inside = [...people.filter((p) => p.role === 'member').slice(0, 50), ...people.filter((p) => p.role === 'staff').slice(0, 8)];
   const extra = people.filter((p) => p.role === 'member')[50];
   const isIn = (m) => m.t === 'in';
-  const stat = { drops: 0, ticks: [], sent: 0, pieces: 0, missed: 0, bytes: 0, delays: [], edges: new Map(), spread: [] };
+  const stat = { drops: 0, ticks: [], sent: 0, pieces: 0, missed: 0, bytes: 0, delays: [], edges: new Map(), spread: [], said: 0, heard: 0 };
   let over = false;
 
   console.log(`Joining ${inside.length} people to ${site}`);
@@ -57,7 +57,7 @@ async function run(site, minutes, walking) {
   // One listener measures how long a step takes to come back to everyone.
   for (const b of bots) {
     b.live.ws.addEventListener('message', ({ data }) => {
-      if (!(data instanceof ArrayBuffer)) return;
+      if (!(data instanceof ArrayBuffer)) return void (data.startsWith('{"t":"say"') && stat.heard++);
       const now = performance.now();
       for (const s of unpackSteps(data)) {
         const from = byPlace.get(s.n);
@@ -114,28 +114,35 @@ async function run(site, minutes, walking) {
       stat.sent++;
     }
   }, 250);
+  // Everyone writes in turn, spread evenly over each minute.
+  let turn = 0;
+  const talk = chat ? setInterval(() => {
+    bots[turn++ % bots.length].live.say({ t: 'say', text: `Message ${turn}, great movie 🍿` });
+    stat.said++;
+  }, 60_000 / (bots.length * chat)) : undefined;
   const beat = setInterval(() => [...bots.map((b) => b.live), ...viewers, host, wait].forEach((l) => l.ws.readyState === 1 && l.ws.send('ping')), 20_000);
 
   const start = Date.now();
   const report = (title) => {
     const secs = (Date.now() - start) / 1000;
     const spreads = [...stat.edges.values()].filter((e) => e.n >= viewers.length * 0.9).map((e) => e.last - e.first);
-    console.log(`${title} ${(secs / 60).toFixed(1)} min | dropped ${stat.drops} | step delay ${middle(stat.ticks).toFixed(0)} ms, slowest 5% ${middle(stat.ticks, 0.95).toFixed(0)} ms | pieces ${stat.pieces}, missed ${stat.missed} | all viewers within ${middle(spreads).toFixed(0)} ms, worst ${Math.max(0, ...spreads).toFixed(0)} ms | ${((stat.bytes * 8) / 1e6 / secs).toFixed(0)} Mbps out`);
+    console.log(`${title} ${(secs / 60).toFixed(1)} min | dropped ${stat.drops} | step delay ${middle(stat.ticks).toFixed(0)} ms, slowest 5% ${middle(stat.ticks, 0.95).toFixed(0)} ms | pieces ${stat.pieces}, missed ${stat.missed} | all viewers within ${middle(spreads).toFixed(0)} ms, worst ${Math.max(0, ...spreads).toFixed(0)} ms | chat ${stat.said} sent, ${stat.heard} of ${stat.said * bots.length} received | ${((stat.bytes * 8) / 1e6 / secs).toFixed(0)} Mbps out`);
     return secs;
   };
   const every = setInterval(() => report('  '), Math.min(60_000, Math.max(15_000, minutes * 6000)));
   await pause(minutes * 60_000);
-  for (const t of [movie, walk, beat, every]) clearInterval(t);
+  for (const t of [movie, walk, talk, beat, every]) clearInterval(t);
+  await pause(500);
   const secs = report('Done');
   // Messages coming in are what the free plan counts: 20 of them make one request.
-  const incoming = stat.sent + n * 2 + stat.pieces / 2;
+  const incoming = stat.sent + stat.said + n * 2 + stat.pieces / 2;
   const perHour = (incoming / 20 / secs) * 3600;
-  console.log(`Free plan: ${Math.round(perHour).toLocaleString('en')} requests an hour with ${Math.round(walking * 100)}% of people walking. The daily 100,000 would last ${(100_000 / perHour).toFixed(1)} hours.`);
+  console.log(`Free plan: ${Math.round(perHour).toLocaleString('en')} requests an hour with ${Math.round(walking * 100)}% of people walking and ${chat} chat messages a minute each. The daily 100,000 would last ${(100_000 / perHour).toFixed(1)} hours.`);
   over = true;
   host.say({ t: 'halt' });
   await pause(300);
   await Promise.all([...bots.map((b) => b.live.bye()), wait.bye()]);
-  process.exit(stat.drops || stat.missed || turned.t !== 'wait' ? 1 : 0);
+  process.exit(stat.drops || stat.missed || stat.heard !== stat.said * bots.length || turned.t !== 'wait' ? 1 : 0);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -147,6 +154,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     fs.writeFileSync('.load/add.sql', s.add);
     fs.writeFileSync('.load/remove.sql', s.remove);
     console.log('Wrote .load/add.sql, .load/remove.sql and .load/people.json. They work for 12 hours; keep people.json private.');
-  } else if (process.argv[2] === 'run') await run(option('site', 'http://127.0.0.1:8787'), Number(option('minutes', 1)), Number(option('walking', 1)));
-  else console.log('Use: prepare, or run --site <address> --minutes <number> --walking <0 to 1>');
+  } else if (process.argv[2] === 'run') await run(option('site', 'http://127.0.0.1:8787'), Number(option('minutes', 1)), Number(option('walking', 1)), Number(option('chat', 1)));
+  else console.log('Use: prepare, or run --site <address> --minutes <number> --walking <0 to 1> --chat <messages a minute each>');
 }

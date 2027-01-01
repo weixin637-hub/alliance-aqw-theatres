@@ -1,3 +1,5 @@
+import { cleanText } from './text.ts';
+
 /** Everything the browser and the server say to each other. */
 
 export type Role = 'member' | 'staff' | 'admin' | 'owner';
@@ -17,6 +19,16 @@ export const MAX_ROOM_MESSAGE = 1024;
 export const MAX_MESSAGES_PER_SECOND = 8;
 export const MAX_SEGMENT = 2 * 1024 * 1024;
 
+/** Longest chat message. An emoji counts as two or more. */
+export const MAX_CHAT = 280;
+/** Chat messages one person can send in a quick burst, and the wait for each one after that. */
+export const CHAT_BURST = 5;
+export const CHAT_EVERY_MS = 2000;
+/** A GIF counts as this many messages. */
+export const GIF_COST = 2;
+/** How long staff can mute someone, in minutes. */
+export const MUTES = [10, 60, 720] as const;
+
 /** The movie travels in pieces this long. */
 export const SEGMENT_MS = 2000;
 /** Everyone watches this far behind the newest piece, which keeps them together. */
@@ -28,6 +40,10 @@ export const QUALITY = {
 export const AUDIO_BITRATE = 96_000;
 /** Upload speed a host needs, in megabits a second. */
 export const UPLOAD = { high: 4, low: 1.5 } as const;
+
+const RANK: Record<Role, number> = { member: 0, staff: 1, admin: 2, owner: 3 };
+/** Staff can act on members, admins on staff too, and the owner on everyone else. */
+export const outranks = (a: Role, b: Role) => RANK[a] > RANK[b];
 
 /** Reasons a connection is closed on purpose. */
 export const CLOSE = { left: 4000, moved: 4001, signedOut: 4002, removed: 4003, flooding: 4008, stale: 4009 } as const;
@@ -53,10 +69,48 @@ export type RoomToClient =
   | { t: 'leave'; n: number }
   | { t: 'back'; x: number; z: number; r: number }
   | { t: 'slow'; on: boolean }
+  | Said
+  /** A message was deleted, or with no number, all of them. */
+  | { t: 'gone'; i?: number }
+  /** Your message was not sent because you are writing too fast. */
+  | { t: 'fast' }
+  /** You are muted for this much longer. 0 means you can write again. */
+  | { t: 'muted'; ms: number }
+  /** For staff only: who is muted now, and for how much longer. */
+  | { t: 'mutes'; list: { n: number; ms: number }[] }
   | End;
+/** A GIF from KLIPY. Only its addresses travel through the room; each browser loads the picture itself. */
+export interface Gif {
+  url: string;
+  /** The same GIF as a still picture. */
+  still: string;
+  w: number;
+  h: number;
+  alt: string;
+}
+/** One chat message. It goes to everyone inside and is never stored. */
+export interface Said {
+  t: 'say';
+  /** Its number, which is also the time it was sent. */
+  i: number;
+  n: number;
+  name: string;
+  tag: string;
+  role: Role;
+  /** Empty when it is a GIF. */
+  text: string;
+  gif?: Gif;
+}
 /** Sent just before a connection is closed on purpose, because the closing itself can take seconds to arrive. */
 export interface End { t: 'end'; code: number }
-export type ClientToRoom = { t: 'm'; x: number; z: number; r: number; w: 0 | 1 } | { t: 'kick'; n: number } | { t: 'bye' };
+export type ClientToRoom = { t: 'm'; x: number; z: number; r: number; w: 0 | 1 } | { t: 'kick'; n: number } | { t: 'bye' }
+  | { t: 'say'; text: string }
+  | { t: 'gif'; gif: Gif }
+  /** Delete one message: your own, or any if you are staff. */
+  | { t: 'erase'; i: number }
+  | { t: 'clear' }
+  /** Minutes of silence. 0 lets them write again. */
+  | { t: 'mute'; n: number; min: number };
 
 export interface MovieState {
   t: 'state';
@@ -171,6 +225,16 @@ function parse(text: string, limit: number): Record<string, unknown> | undefined
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const levels = (v: unknown): v is Level[] => Array.isArray(v) && v.length > 0 && v.length <= 2 && new Set(v).size === v.length && v.every((l) => l === 'h' || l === 'l') && v.includes('l');
 
+/** KLIPY's own picture servers and nothing else, so a GIF can't point anywhere harmful. */
+const GIF_URL = /^https:\/\/static[12]?\.klipy\.com\/[\w\-./]+\.(webp|gif|jpg)(\?[\w\-=&.%]*)?$/;
+const gifUrl = (v: unknown): v is string => typeof v === 'string' && v.length <= 300 && GIF_URL.test(v);
+export function readGif(v: unknown): Gif | undefined {
+  if (!v || typeof v !== 'object') return;
+  const g = v as Record<string, unknown>;
+  if (!gifUrl(g.url) || !gifUrl(g.still) || !Number.isInteger(g.w) || !num(g.w, 1, 2000) || !Number.isInteger(g.h) || !num(g.h, 1, 2000)) return;
+  return { url: g.url, still: g.still, w: g.w, h: g.h, alt: cleanText(g.alt, 80) };
+}
+
 /** Only known messages with sensible values get through; unknown fields are dropped. */
 export function readRoomMessage(text: string): ClientToRoom | undefined {
   const m = parse(text, MAX_ROOM_MESSAGE);
@@ -178,6 +242,14 @@ export function readRoomMessage(text: string): ClientToRoom | undefined {
   if (m.t === 'm' && num(m.x, -200, 200) && num(m.z, -200, 200) && num(m.r, -1000, 1000) && (m.w === 0 || m.w === 1)) return { t: 'm', x: m.x, z: m.z, r: m.r, w: m.w };
   if (m.t === 'kick' && Number.isInteger(m.n) && num(m.n, 0, MAX_PEOPLE - 1)) return { t: 'kick', n: m.n };
   if (m.t === 'bye') return { t: 'bye' };
+  if (m.t === 'say' && typeof m.text === 'string' && m.text.length <= MAX_CHAT) return { t: 'say', text: m.text };
+  if (m.t === 'gif') {
+    const gif = readGif(m.gif);
+    return gif && { t: 'gif', gif };
+  }
+  if (m.t === 'erase' && Number.isSafeInteger(m.i) && num(m.i, 1, 1e15)) return { t: 'erase', i: m.i };
+  if (m.t === 'clear') return { t: 'clear' };
+  if (m.t === 'mute' && Number.isInteger(m.n) && num(m.n, 0, MAX_PEOPLE - 1) && (m.min === 0 || MUTES.some((v) => v === m.min))) return { t: 'mute', n: m.n, min: m.min as number };
   return;
 }
 export function readMovieMessage(text: string): ClientToMovie | undefined {

@@ -12,6 +12,8 @@ export interface Me {
   movie: boolean;
   tools: boolean;
   alliance?: string;
+  /** KLIPY key, when GIFs are set up. */
+  gifs?: string;
   alliances: { key: string; label: string; open: boolean }[];
 }
 
@@ -34,7 +36,7 @@ function signIn(note = '') {
   const go = el('a', { className: 'button main', href: '/auth/login', textContent: 'Continue with Discord' });
   show(
     !!note && text(note, 'problem'),
-    text('We use your Discord name, picture and server list to let you in and show your name tag. We don’t see your email or messages. We never sell your data.', 'small'),
+    text('We use your Discord name, picture and server list to let you in and show your name tag. We don’t see your email or your Discord messages. We never sell your data.', 'small'),
     el('p', { className: 'small' }, el('a', { href: '/privacy', textContent: 'Read the full privacy notice' })),
     go,
   );

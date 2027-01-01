@@ -75,7 +75,7 @@ async function me(env: ReadyEnv, v: Viewer | undefined) {
   await prepare(env.DB);
   if (!v) return { state: 'out' };
   const alliances = (await env.DB.prepare(`SELECT key, label, enabled FROM alliances ORDER BY sort`).all<{ key: string; label: string; enabled: number }>()).results.map((a) => ({ key: a.key, label: a.label, open: !!a.enabled || v.role === 'owner' }));
-  return { state: v.alliance ? 'in' : 'choose', name: v.name, pic: v.pic, role: v.role, movie: v.movie, tools: v.tools, alliance: v.alliance, alliances };
+  return { state: v.alliance ? 'in' : 'choose', name: v.name, pic: v.pic, role: v.role, movie: v.movie, tools: v.tools, alliance: v.alliance, alliances, gifs: (v.alliance && env.KLIPY_KEY) || undefined };
 }
 
 /** Live connections: only from this site's own pages, with a valid sign-in. */

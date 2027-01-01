@@ -1,6 +1,7 @@
 // A browser stand-in for tests: signs in, calls the site and opens live connections.
+export const SITE = process.env.SITE ?? 'http://127.0.0.1:8787';
 export class Client {
-  constructor(site = 'http://127.0.0.1:8787', cookie = '') {
+  constructor(site = SITE, cookie = '') {
     this.site = site;
     this.cookie = cookie;
   }

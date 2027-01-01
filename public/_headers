@@ -1,6 +1,6 @@
 # Security headers that Cloudflare adds to every file. See "Security checklist" in docs/PRD.md.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com https://static.klipy.com https://static1.klipy.com https://static2.klipy.com; media-src 'self' blob:; worker-src 'self'; connect-src 'self' https://api.klipy.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

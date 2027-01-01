@@ -43,6 +43,7 @@ The licences for Three.js, Blender and the model libraries were not rechecked fo
 | Messages into the live room | 58 people walking nonstop at 4 messages a second = 232 a second | 2 million a day (20 messages count as 1 request) | 2.4 hours nonstop, or about 12 hours if people walk 20% of the time |
 | Live room awake time | 24 hours at 128 MB = 11,059 GB-s | 13,000 GB-s a day | Fits all day |
 | Movie relay awake time | 2-hour film = 922 GB-s | Same 13,000 GB-s | Fits beside the live room |
+| Chat messages | 58 people writing 5 a minute each = 17,400 an hour, counted as 870 requests | 100,000 requests a day | Under 1% an hour |
 | Movie pieces sent by the host | One every 2 seconds for 2 hours = 3,600 messages, counted as 180 requests | 100,000 requests a day | Under 1% |
 | Movie data out to viewers | 57 viewers at 2 Mbps = 114 Mbps, about 103 GB a film | No published limit for this use | Must be proven in milestone 1 |
 
@@ -67,7 +68,7 @@ The launch succeeds if a full house can watch one movie together, on any device,
 | Fast to enter | From Discord approval to walking around in under 20 seconds on 4G, with finer detail loading after |
 | Free | $0 spent, and no payment card on any account |
 
-**Not in the first release:** voice chat, text chat, more than one room, hosting from a phone, recording or storing movies, a phone app, and anything paid. Discord already covers voice and chat.
+**Not in the first release:** voice chat, more than one room, hosting from a phone, recording or storing movies, a phone app, and anything paid. Discord already covers voice.
 
 ## Roles and permissions
 
@@ -80,6 +81,8 @@ Movie control is its own switch, so an admin can manage servers without being ab
 | Go inside the snack bar | – | Yes | Yes | Yes | Yes |
 | Choose own movie quality | Yes | Yes | Yes | Yes | Yes |
 | Use the 8 staff places | – | Yes | Yes | Yes | Yes |
+| Write in chat, delete own messages | Yes | Yes | Yes | Yes | Yes |
+| Delete any chat message, clear the chat, mute a person below their own role | – | Yes | Yes | Yes | Yes |
 | Remove a person, pause food throwing | – | Yes | Yes | Yes | Yes |
 | Edit alliance servers and bans; add or remove staff | – | – | Yes | Yes | Yes |
 | Share a screen as host, stop the share; set room volume and top quality | – | – | – | Yes | Yes |
@@ -177,6 +180,30 @@ The owner’s reference pictures set the mood: a purple dusk sky, red cliffs, pa
 - In a crowd, the nearest 20 people show full tags and the rest show only a picture. Tapping anyone shows their full tag.
 - Looks are saved to the account and return on the next visit.
 
+### Text chat
+
+Everyone inside shares one chat box, in the lower right corner. On a computer, Enter starts a message, Enter again sends it, and the mouse goes back to looking around. On a phone, a “Chat” button opens the box.
+
+- **Nothing is saved.** The live room passes each message on and forgets it. Newcomers see only what is written after they arrive.
+- **Emoji:** typed from any keyboard or picked from a list of about 130. They use the device’s own emoji pictures, so nothing extra loads.
+- **Chat bubble:** each message also appears above its sender’s avatar for 5 seconds. A newer message replaces it, long ones are cut after four lines, and deleting the message removes the bubble too.
+- **Hidden box:** new messages float over the view for 9 seconds and the button counts unread ones. The browser remembers whether the box was open.
+- **Limits:** 280 characters a message, 5 messages in a quick burst, then one every 2 seconds. Links show as plain text and can’t be clicked.
+- **Staff controls:** “⋯” beside a message deletes it or mutes its writer for 10 minutes, 1 hour or 12 hours. “Clear” empties the chat for everyone. The menu’s people list can also mute. Muting follows the account, so leaving and coming back doesn’t lift it.
+- Staff can mute only people below their own role, and need two-factor sign-in, as for every staff tool. Each action goes in the history with the person’s name, never the message.
+- **Look:** the chat box, its button and its floating messages use a see-through neon pink to neon yellow gradient over a dark layer, with light text, so they don’t outshine the movie.
+
+**GIFs** come from [KLIPY](https://docs.klipy.com/), chosen because Google closed Tenor’s service in 2026 and GIPHY charges for a full key.
+
+- The “GIF” button opens popular GIFs and a search. Pressing one sends it. It also shows in the bubble above the sender.
+- **Free limits:** KLIPY’s test key allows 100 searches an hour for the whole site. An unlimited key is requested with a form in its Partner Panel. If KLIPY ever asks for payment, remove the key: the button disappears and chat carries on.
+- **KLIPY’s rules:** searches and pictures go straight from each browser to KLIPY, never through our server or a copy of ours. The search box must say “Search KLIPY”, and results stay in KLIPY’s order.
+- So GIF searches use none of the Cloudflare limits, and a sent GIF costs the same as a text message, because only its address passes through the room.
+- **Safety:** every search uses KLIPY’s strictest filter. The room accepts only addresses on KLIPY’s picture servers. Staff can delete a GIF and mute its sender like any message.
+- **Speed limit:** a GIF counts as two messages. **Phones:** only the three newest GIFs move; older ones rest until pressed. Reduced-motion settings keep all of them still.
+- Anyone can hide GIFs in the menu. Their browser then loads one only when they press “Show GIF”.
+- The site works without a KLIPY key; there is just no GIF button.
+
 ### Food
 
 - A person carries one food type at a time, with unlimited refills at the snack bar.
@@ -247,7 +274,7 @@ Looking at the movie screen brings up a small “Fullscreen” button. If it isn
 
 ### Phones and tablets
 
-- Move with a thumb joystick or by tapping a spot, and drag elsewhere to look around. Large buttons for sit, throw and expressions sit under the other thumb. On a computer: WASD or arrow keys, and moving the mouse turns the view without holding a button. Browsers need one click first, so “Enter the drive-in” gives the mouse to the view, and Esc brings the cursor back.
+- Move with a thumb joystick or by tapping a spot, and drag elsewhere to look around. Large buttons for sit, throw and expressions sit under the other thumb. On a computer: WASD or arrow keys, and moving the mouse turns the view without holding a button. Browsers need one click first, so “Enter the drive-in” gives the mouse to the view. Holding Alt brings the cursor out until it is let go, and Esc brings it back for good.
 - Works in portrait and landscape. A “Watch” view enlarges the movie but keeps a strip of the world visible, unlike fullscreen, which hides the world.
 - Buttons are at least 44 × 44 pixels and avoid the notch and home bar.
 - Weaker phones automatically get the light version, with fewer decorations and shorter effects.
@@ -293,9 +320,10 @@ One live room on Cloudflare holds the truth about who is inside and where they a
 | Title, host and time of each movie | Shows who shared what | 90 days |
 | Bans | Keep banned accounts out | Until lifted |
 | Admin and staff history | Accountability | 90 days |
+| Chat mutes (Discord ID and end time) | Keep a muted person from writing | Until the mute ends, 12 hours at most |
 | Security logs with network addresses | Limit abuse and investigate problems | Up to 3 days |
 
-Email, Discord messages, non-allied servers, Discord tokens and shared movies are never stored. Each person gets a “Delete my data” button, and the site has a privacy notice (see “Privacy notice”). A ban stays after deletion, as a scrambled code of the Discord ID plus the reason, because Discord’s terms require its data to be deleted on request.
+Email, Discord messages, chat messages, non-allied servers, Discord tokens and shared movies are never stored. Each person gets a “Delete my data” button, and the site has a privacy notice (see “Privacy notice”). A ban stays after deletion, as a scrambled code of the Discord ID plus the reason, because Discord’s terms require its data to be deleted on request.
 
 ### Usage statistics
 
@@ -332,7 +360,7 @@ The website must have a privacy notice that tells people, in plain words, what i
 | Settings menu inside the 3D world | A “Privacy” link beside the “Delete my data” button |
 | Discord Developer Portal | The address of the `/privacy` page |
 
-The summary reads: “We use your Discord name, picture and server list to let you in and show your name tag. We don’t see your email or messages. We never sell your data.”
+The summary reads: “We use your Discord name, picture and server list to let you in and show your name tag. We don’t see your email or your Discord messages. We never sell your data.”
 
 ### Draft of the full notice
 
@@ -345,10 +373,11 @@ The summary reads: “We use your Discord name, picture and server list to let y
 - Your avatar and car choices, so you look the same next time.
 - Your network address, to limit abuse and keep the site secure.
 - Staff and admin actions, and bans with their reason.
+- If staff mute you in chat, your Discord ID until the mute ends, which is 12 hours at most.
 
-**What we don’t collect.** We don’t receive your email address, Discord password or messages. We don’t record movies or shared screens.
+**What we don’t collect.** We don’t receive your email address, Discord password or Discord messages. We don’t save chat messages, and we don’t record movies or shared screens.
 
-**Who can see you.** Everyone in the theatre can see your name, picture, alliance, avatar, car and what you do there. If you host, everyone sees the screen or tab you share.
+**Who can see you.** Everyone in the theatre can see your name, picture, alliance, avatar, car, what you do there and what you write in chat. They could copy or screenshot it. If you host, everyone sees the screen or tab you share.
 
 **Services we use**
 
@@ -356,6 +385,7 @@ The summary reads: “We use your Discord name, picture and server list to let y
 | --- | --- | --- |
 | Discord | Sign-in, checking your alliance, and profile pictures | That you signed in to this site, and your network address when pictures load |
 | Cloudflare | Runs the website, live room, movie relay and database | Everything listed above, and your network address |
+| KLIPY | GIFs in chat | What you search for, and your network address and browser type when a GIF loads; never your Discord name or ID |
 | Umami | Counts how the site is used, without cookies | Pages and features used, country, device, browser and alliance name; never your Discord name or ID. Your network address reaches it, as with any website, but Umami says it collects no personal data |
 | YouTube (only if the backup movie player is in use) | Plays the movie | Your network address and what you watch, under YouTube’s own policy |
 
@@ -389,6 +419,8 @@ The biggest risks here are strangers getting in, members faking admin actions, a
 | Stolen admin account | Two-factor required on Discord; only the owner can appoint admins |
 | Bot or prankster floods the room | Size, rate and connection limits; repeat offenders are disconnected |
 | Cheating (speed, walking through walls) | Room checks speed and map edges and moves the person back |
+| Spam or abuse in chat | Length and speed limits; links can’t be clicked; staff can delete, clear, mute and remove |
+| Harmful text in a chat message | Cleaned on the server and shown only as plain text, like names |
 | Harmful text in a Discord name | Shown as plain text, cut to 32 characters, hidden characters removed |
 | Someone hijacks the big screen | Only admins with movie control can send video; one host at a time; any such admin can stop the share at once |
 | Poisoned code package | 7-day waiting period, install scripts off, locked versions, automatic scans |
@@ -413,7 +445,7 @@ The riskiest parts, 58 people and a shared movie on a free plan, are proven firs
 | # | Milestone | Includes | Done when |
 | --- | --- | --- | --- |
 | 0 | Look test | Small 3D scene: dusk sky, cliffs, screen, three cars | The owner likes the look, and it runs at 30 frames a second on their phone |
-| 1 | Live room and movie relay | Discord sign-in, alliance check, 50 + 8 places, walking, name tags, staff and alliance lists, privacy notice, basic screen sharing with the host upload check | 58 test connections move and watch for 2 hours inside the free limits; person 51 waits; staff still enter |
+| 1 | Live room and movie relay | Discord sign-in, alliance check, 50 + 8 places, walking, name tags, text chat with staff controls, staff and alliance lists, privacy notice, basic screen sharing with the host upload check | 58 test connections move and watch for 2 hours inside the free limits; person 51 waits; staff still enter |
 | 2 | The world | Full 3D map, dressing room, garage, seats, phone controls, saved looks | Runs at 30 frames a second on a mid-range phone with 58 avatars |
 | 3 | Movie night | Food and splats, fullscreen option, quality choice, full admin panel, Umami statistics with its off switch, all launch safeguards | A pilot with 10–15 real members on mixed devices finds no blocking bug |
 
@@ -427,6 +459,8 @@ Milestone 3 is the first public release. If the movie relay fails its test in mi
 - [ ] A member who sends fake movie video or a fake movie-control message from the browser console is refused, and it is logged.
 - [ ] Switching off an allied server removes its members within 60 seconds.
 - [ ] Name tags show picture, display name and clan name, including names with emoji and non-English letters.
+- [ ] A chat message with emoji reaches everyone inside within 1 second, and newcomers don’t see older ones.
+- [ ] A muted person can’t write, even after leaving and coming back. A member who sends fake delete, clear or mute commands is refused, and it is logged.
 - [ ] A member cannot walk into the snack bar, even by sending fake positions from the browser console. Staff, admins and the owner can.
 - [ ] Avatar, food, seating and car changes appear to everyone within 1 second.
 - [ ] When the host pauses, plays or skips, every viewer sees it within 8 seconds, and viewers stay within 2 seconds of each other.
@@ -481,11 +515,11 @@ Of the 70 baseline safeguards, 48 are required, 3 are deferred and 19 don’t ap
 | 8 | SameSite cookies | Session cookie Strict; the short-lived sign-in cookie Lax so Discord’s redirect works |
 | 9 | Server-side access checks | Every request and room message is checked against the role table; anything unlisted is refused |
 | 10 | Least privilege | Only `identify` and `guilds` from Discord; no bot; movie control is a separate switch |
-| 12 | Outbound request limits | The server contacts Discord only and never fetches a pasted link |
+| 12 | Outbound request limits | The server contacts Discord only and never fetches a pasted link. Browsers fetch GIFs from KLIPY themselves |
 | 13 | Parameterized queries | All database calls use bound values |
 | 14 | Allowlist validation | Strict formats for every message: known avatar parts, positions inside the map, movie pieces only from the current host and within the size limit |
 | 15 | Output encoding | Discord names are shown as plain text, with hidden and direction-changing characters removed |
-| 16 | Strict content security policy | Per-request nonce; outside scripts and connections only to Umami, and only while it is switched on; no frames, or YouTube only if the backup is in use; images only from this site and Discord |
+| 16 | Strict content security policy | Per-request nonce; outside scripts and connections only to Umami, and only while it is switched on; no frames, or YouTube only if the backup is in use; images only from this site, Discord and KLIPY; GIF searches only to KLIPY |
 | 17 | Trusted Types | On in report-only mode first, then enforced once the game engine and YouTube player pass |
 | 18 | Cross-site request protection | Custom header plus Fetch Metadata checks on every change |
 | 20 | Subresource Integrity | All scripts are bundled and served from this site, except Umami’s and YouTube’s, which their makers update and so can’t be pinned |
