@@ -7,5 +7,7 @@
   // Only ready-made files for now. Milestone 1 adds the server code.
   "assets": { "directory": "./dist" },
   "workers_dev": true,
+  // Cloudflare needs this, even empty, to build a test link for each branch.
+  "previews": {},
   "send_metrics": false
 }
