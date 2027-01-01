@@ -9,8 +9,10 @@ export function avatars() {
     name: 'avatars',
     buildStart() {
       const key = readKey();
-      if (!key && (process.env.CI || process.env.WORKERS_CI)) throw new Error('AVATAR_KEY is missing, so the locked characters can’t be opened. In Cloudflare, add it under Settings > Build > Variables and secrets, as a Secret. See docs/SETUP.md.');
-      if (!key) this.warn('No AVATAR_KEY in .env.local: building with the shareable characters only.');
+      // The live site must have everyone. Branch previews have their own settings and no sign-in, so they can do without.
+      const { CI, WORKERS_CI, WORKERS_CI_BRANCH = 'main' } = process.env;
+      if (!key && (CI || WORKERS_CI) && WORKERS_CI_BRANCH === 'main') throw new Error('AVATAR_KEY is missing, so the locked characters can’t be opened. In Cloudflare, add it for Production under Settings > Build > Build variables and secrets, as a Secret. See docs/SETUP.md.');
+      if (!key) this.warn('No AVATAR_KEY: building with the shareable characters only.');
       const add = (file, data) => {
         const name = file.replace(/\.\w+$/, '');
         files[name] = `/assets/${name}-${shortHash(data)}.pack`;
