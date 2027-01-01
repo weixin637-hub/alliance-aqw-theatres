@@ -101,13 +101,16 @@ export async function startGame(me: Me, events: Events) {
 }
 class Ended extends Error {}
 
+/** Waits for something nice to have, but never lets it keep the gates shut. Characters appear when they arrive. */
+const soon = (job: Promise<unknown>, ms = 6000) => Promise.race([job, new Promise((go) => setTimeout(go, ms))]);
+
 async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   const detail = pickDetail();
   const full = detail === 'full';
   document.body.classList.toggle('touch', pointer === 'touch');
   $('world').hidden = $('hud').hidden = false;
   // Signs are drawn with these fonts, so they must be ready first.
-  await Promise.all(['400 40px "Oleo Script"', '700 40px "Oleo Script"', '600 40px "Barlow Condensed"', '700 40px "Barlow Condensed"'].map((f) => document.fonts.load(f)));
+  await soon(Promise.all(['400 40px "Oleo Script"', '700 40px "Oleo Script"', '600 40px "Barlow Condensed"', '700 40px "Barlow Condensed"'].map((f) => document.fonts.load(f))));
 
   const canvas = $<HTMLCanvasElement>('world');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !full, powerPreference: 'high-performance' });
@@ -562,7 +565,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
 
   // Draw everything once behind the title screen, even what is out of view, so
   // turning around for the first time never stutters.
-  await arrived;
+  await soon(arrived);
   const culled: THREE.Object3D[] = [];
   world.scene.traverse((o) => {
     if (o.frustumCulled) culled.push(o);
