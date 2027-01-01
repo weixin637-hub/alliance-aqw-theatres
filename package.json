@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "phone": "npm run build && vite preview --host"
+    "phone": "npm run build && vite preview --host",
+    "cloudflare": "npm run build && wrangler dev"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "5.3.1",
@@ -17,6 +18,10 @@
   "devDependencies": {
     "@types/three": "0.188.0",
     "typescript": "7.1.2",
-    "vite": "8.4.6"
+    "vite": "8.4.6",
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }
