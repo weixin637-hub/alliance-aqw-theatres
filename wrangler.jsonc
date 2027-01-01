@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Must match the project's name in the Cloudflare dashboard, or its builds fail.
+  // It is also the first part of the link: <name>.<account>.workers.dev
+  "name": "alliance-aqw-theatres",
+  "compatibility_date": "2026-12-15",
+  // Only ready-made files for now. Milestone 1 adds the server code.
+  "assets": { "directory": "./dist" },
+  "workers_dev": true,
+  "send_metrics": false
+}
