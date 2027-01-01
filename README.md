@@ -4,7 +4,7 @@ A 3D drive-in movie theatre in the browser for allied Discord communities.
 
 > Fan-made, and **not** affiliated with or endorsed by Discord or Artix Entertainment.
 
-**Status:** Milestone 1 is being tested. Members can sign in with Discord, walk around together as avatars, and watch a movie that an admin shares from their browser.
+**Status:** Milestone 1 is being tested. Members can sign in with Discord, walk around together as avatars, chat with text, emoji and GIFs, and watch a movie that an admin shares from their browser.
 
 ## What it is
 
@@ -13,6 +13,7 @@ Members of five allied Discord servers (Raven, Solaris, Vanaheim, Stormforged an
 ## Planned features
 
 - **Watch together:** a host shares a browser tab, and it plays on the big screen for everyone.
+- **Text chat:** talk with emoji and GIFs in one shared box that saves nothing. Staff can delete messages and mute people.
 - **Custom avatars:** choose a face, hair, outfit and accessories.
 - **Your own car:** pick a type, color and theme, then park it and share it with a friend.
 - **Food to throw:** grab popcorn, candy or tomatoes from the snack bar and aim at anything, including the screen.
@@ -48,7 +49,7 @@ npm run dev
 
 Then open <http://localhost:8787>. A pretend Discord lets you sign in as an owner, admin, staff or member without real accounts.
 
-Click **Enter the drive-in**, then move the mouse to look and use W A S D to walk. Press Esc to get the cursor back.
+Click **Enter the drive-in**, then move the mouse to look and use W A S D to walk. Press Enter to chat. Hold Alt to bring out the cursor for a moment, or press Esc to keep it.
 
 To set up your own copy on Cloudflare, follow [the setup guide](docs/SETUP.md). Security decisions are in the [threat model](docs/THREAT-MODEL.md).
 

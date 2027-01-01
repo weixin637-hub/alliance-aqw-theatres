@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { insideSnackBar, SNACK_BAR } from '../shared/layout.ts';
-import { packPiece, packSteps, readMovieMessage, readPiece, readRoomMessage, unpackSteps } from '../shared/protocol.ts';
+import { MAX_CHAT, MAX_ROOM_MESSAGE, outranks, packPiece, packSteps, readGif, readMovieMessage, readPiece, readRoomMessage, unpackSteps } from '../shared/protocol.ts';
 import { cleanText } from '../shared/text.ts';
 import { mediaPart, setupPart } from '../src/movie/mp4.ts';
 
 test('names keep emoji and other languages, and lose tricks', () => {
   assert.equal(cleanText('オース 王 👨‍👩‍👧'), 'オース 王 👨‍👩‍👧');
   assert.equal(cleanText('José  \n Ñandú'), 'José Ñandú');
+  assert.equal(cleanText('two\nlines'), 'two lines');
   assert.equal(cleanText('evil\u202Egnp.exe\u0007\u200B'), 'evilgnp.exe');
   assert.equal(cleanText('\u200D\u200D'), '');
   assert.equal([...new Intl.Segmenter().segment(cleanText('👍🏽'.repeat(50)))].length, 32);
@@ -24,7 +25,7 @@ test('random and malformed messages never get through or crash', () => {
   const odd = [null, -1, 1e308, '', 'h', [], {}, true, '__proto__', 'x'.repeat(99)];
   for (let i = 0; i < 20_000; i++) {
     const pick = () => odd[Math.floor(rand() * odd.length)];
-    const text = rand() < 0.4 ? String.fromCharCode(...Array.from({ length: 30 }, () => 32 + rand() * 95)) : JSON.stringify({ t: ['m', 'kick', 'q', 'a', 'set', 'start', 'levels'][Math.floor(rand() * 7)], x: pick(), z: pick(), r: pick(), w: pick(), n: pick(), l: pick(), i: pick(), volume: pick(), top: pick(), title: pick(), rights: pick(), levels: pick() });
+    const text = rand() < 0.4 ? String.fromCharCode(...Array.from({ length: 30 }, () => 32 + rand() * 95)) : JSON.stringify({ t: ['m', 'kick', 'q', 'a', 'set', 'start', 'levels', 'say', 'erase', 'mute', 'clear'][Math.floor(rand() * 11)], x: pick(), z: pick(), r: pick(), w: pick(), n: pick(), l: pick(), i: pick(), volume: pick(), top: pick(), title: pick(), text: pick(), min: pick(), rights: pick(), levels: pick() });
     const m = readRoomMessage(text);
     if (m?.t === 'm') assert.ok(Number.isFinite(m.x + m.z + m.r));
     readMovieMessage(text);
@@ -33,6 +34,29 @@ test('random and malformed messages never get through or crash', () => {
   assert.equal(readRoomMessage('{"t":"m","x":1e999,"z":0,"r":0,"w":1}'), undefined);
   assert.equal(readRoomMessage(`{"t":"bye","pad":"${'x'.repeat(2000)}"}`), undefined);
   assert.deepEqual(readRoomMessage('{"t":"m","x":1,"z":2,"r":0,"w":1,"role":"owner"}'), { t: 'm', x: 1, z: 2, r: 0, w: 1 });
+});
+test('chat messages are checked, and the longest one fits', () => {
+  const say = (text: unknown) => readRoomMessage(JSON.stringify({ t: 'say', text, role: 'owner' }));
+  assert.deepEqual(say('Hi 🍿'), { t: 'say', text: 'Hi 🍿' });
+  assert.equal(say('x'.repeat(MAX_CHAT + 1)), undefined);
+  assert.equal(say(7), undefined);
+  // Quotes take two characters on the way, which is the worst case once line breaks are gone.
+  assert.ok(JSON.stringify({ t: 'say', text: '"'.repeat(MAX_CHAT) }).length <= MAX_ROOM_MESSAGE);
+  for (const min of [-1, 5, 1e9, '10', null]) assert.equal(readRoomMessage(JSON.stringify({ t: 'mute', n: 3, min })), undefined);
+  assert.deepEqual(readRoomMessage('{"t":"mute","n":3,"min":10}'), { t: 'mute', n: 3, min: 10 });
+  assert.equal(readRoomMessage('{"t":"erase","i":1.5}'), undefined);
+  assert.ok(outranks('staff', 'member') && !outranks('staff', 'staff') && !outranks('admin', 'owner'));
+});
+test('only real KLIPY pictures pass as GIFs', () => {
+  const good = { url: 'https://static.klipy.com/ii/935d7ab9d8c6202580a668421940ec81/14/af/eUbp2uNc.webp', still: 'https://static2.klipy.com/ii/935d/14/af/LyWpim71.jpg', w: 220, h: 150, alt: 'Happy\u202E cat' };
+  assert.deepEqual(readGif({ ...good, onerror: 'x' }), { ...good, alt: 'Happy cat' });
+  for (const url of ['http://static.klipy.com/a.webp', 'https://static.klipy.com.evil.example/a.webp', 'https://evil.example/static.klipy.com/a.webp', 'https://static.klipy.com@evil.example/a.webp', 'https://static.klipy.com/a.svg', 'https://static.klipy.com/a.webp#x', 'javascript:alert(1)', 'data:image/gif;base64,AA', `https://static.klipy.com/${'a'.repeat(300)}.webp`, 7, undefined]) {
+    assert.equal(readGif({ ...good, url }), undefined, String(url));
+    assert.equal(readGif({ ...good, still: url }), undefined, String(url));
+  }
+  for (const w of [0, -5, 1e9, 1.5, '220']) assert.equal(readGif({ ...good, w }), undefined);
+  const long = `https://static.klipy.com/${'a'.repeat(270)}.webp`;
+  assert.ok(readRoomMessage(JSON.stringify({ t: 'gif', gif: { ...good, url: long, still: long, alt: 'x'.repeat(80) } })), 'the longest one fits');
 });
 test('movie pieces are checked', () => {
   const head = { i: 3, s: 6000, d: 2000, mime: 'video/mp4; codecs="avc1.64001f,mp4a.40.2"', init: 4 };

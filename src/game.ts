@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { CLOSE, MAX_PEOPLE, MOVES_PER_SECOND, unpackSteps, type Level, type Person, type RoomToClient } from '../shared/protocol.ts';
+import { CLOSE, MAX_PEOPLE, MOVES_PER_SECOND, MUTES, outranks, unpackSteps, type Level, type Person, type RoomToClient } from '../shared/protocol.ts';
 import { REFUSED, setRole } from './access';
 import { SNACK_BAR } from './config';
 import { Controls, type View } from './controls';
@@ -11,6 +11,7 @@ import type { Me } from './main.ts';
 import { Host } from './movie/host.ts';
 import { Player } from './movie/player.ts';
 import { Link } from './net/socket.ts';
+import { Chat, muteName } from './ui/chat.ts';
 import { $, api, button, el, openDialog } from './ui/dom.ts';
 import { movieControls } from './ui/share.ts';
 import { Tags } from './ui/tags.ts';
@@ -159,8 +160,32 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   };
   const count = () => ($('people').textContent = `${people.size} of ${MAX_PEOPLE} here`);
 
+  // ---- Chat ----
+  const chat = new Chat($('hud'), {
+    send: (m) => room.send(m),
+    people,
+    self: () => self,
+    me,
+    pause() {
+      if (!controls.steers) return false;
+      controls.release(true);
+      return true;
+    },
+    resume(steer) {
+      canvas.focus({ preventScroll: true });
+      if (steer) void controls.steer(true);
+    },
+    open: (store.get('chat') ?? (pointer === 'touch' ? 'closed' : 'open')) === 'open',
+    gifKey: me.gifs,
+    showGifs: store.get('gifs') !== 'hidden',
+    onOpen: (open) => store.set('chat', open ? 'open' : 'closed'),
+  });
+
   // ---- The room ----
   function hear(m: RoomToClient) {
+    chat.hear(m);
+    if (m.t === 'say') tags.speak(m.n, m.i, m.text || '🎞️ GIF', chat.showGifs ? m.gif : undefined);
+    if (m.t === 'gone') tags.hush(m.i);
     if (m.t === 'in') {
       for (const n of [...people.keys()]) forget(n);
       self = m.n;
@@ -188,6 +213,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   }
   function forget(n: number) {
     people.delete(n);
+    chat.forget(n);
     crowd.remove(n);
     tags.remove(n);
   }
@@ -248,10 +274,13 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   }
 
   // ---- Mouse, menu and staff tools ----
-  controls.onSteer = (on) => {
+  controls.onSteer = (on, brief) => {
     document.body.classList.toggle('steering', on);
-    say(on ? 'Move the mouse to look. Walk with W A S D. Scroll to zoom. Press Esc for the cursor.' : 'Click the view to look around with the mouse.');
+    if (brief) return;
+    say(on ? 'Move the mouse to look. Walk with W A S D. Press Enter to chat. Hold Alt for the cursor.' : 'Click the view to look around with the mouse.');
   };
+  // Someone who clicked into a window or the chat while holding Alt is still busy there.
+  controls.mayReturn = () => !document.querySelector('dialog[open]') && !document.activeElement?.closest('#chat');
   addEventListener('keydown', (e) => e.code === 'Escape' && controls.release());
   const tools = $('tools');
   const drawTools = () => tools.replaceChildren(...[button('Menu', openMenu)]);
@@ -280,6 +309,11 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
         el('div', { className: 'row' }, button(`3D detail: ${detail}`, () => {
           store.set('detail', full ? 'light' : 'full');
           location.reload();
+        }), me.gifs && button(`GIFs: ${chat.showGifs ? 'shown' : 'hidden'}`, () => {
+          chat.showGifs = !chat.showGifs;
+          store.set('gifs', chat.showGifs ? 'shown' : 'hidden');
+          box.close();
+          say(chat.showGifs ? 'GIFs show in chat.' : 'GIFs stay hidden until you press “Show GIF”.');
         }), button('Test speed', () => {
           box.close();
           beginTest();
@@ -290,11 +324,16 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
         el('h3', { textContent: 'Staff' }),
         el('div', { className: 'row' }, (me.role === 'admin' || me.role === 'owner') && button('Alliances, staff and bans', () => void import('./ui/admin.ts').then((m) => m.openAdmin()))),
         others.length
-          ? el('ul', { className: 'list' }, ...others.map((p) => el('li', {}, el('span', {}, el('bdi', { textContent: p.name }), ` · ${p.tag}${p.role === 'member' ? '' : ` · ${p.role}`}`), p.role !== 'owner' && button('Remove', (() => {
+          ? el('ul', { className: 'list' }, ...others.map((p) => el('li', {}, el('span', {}, el('bdi', { textContent: p.name }), ` · ${p.tag}${p.role === 'member' ? '' : ` · ${p.role}`}`), outranks(me.role, p.role) && el('span', { className: 'acts' }, button(chat.isMuted(p.n) ? 'Unmute' : `Mute ${muteName(MUTES[0])}`, () => {
+            const muted = chat.isMuted(p.n);
+            chat.mute(p.n, muted ? 0 : MUTES[0]);
+            box.close();
+            say(muted ? `${p.name} can write in chat again.` : `${p.name} can’t write in chat for ${MUTES[0]} minutes.`);
+          }, 'quiet'), button('Remove', () => {
             room.send({ t: 'kick', n: p.n });
             box.close();
             say(`${p.name} was asked to leave.`);
-          }), 'quiet'))))
+          }, 'quiet')))))
           : el('p', { textContent: 'Nobody else is here yet.' }),
       ),
       el(
@@ -410,7 +449,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   if (pointer === 'touch') say('Drag to look. Use the circle to walk. Pinch to zoom.');
   else void controls.steer();
   // Only on this computer: lets tests look inside.
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) Object.assign(window, { debug: { renderer, world, camera, controls, crowd, people, player, host, room, tags, measured, VIEWS, me, fps: () => fps, self: () => self } });
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) Object.assign(window, { debug: { renderer, world, camera, controls, crowd, people, player, host, room, tags, measured, chat, VIEWS, me, fps: () => fps, self: () => self } });
 
   return {
     hear,

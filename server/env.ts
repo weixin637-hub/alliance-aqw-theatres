@@ -12,6 +12,8 @@ export interface Env {
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
   OWNER_ID?: string;
+  /** Turns GIFs on. KLIPY has browsers search directly, so signed-in members' browsers receive this key. */
+  KLIPY_KEY?: string;
   /** For tests on this computer only; any address that isn't local is ignored. */
   DISCORD_TEST_URL?: string;
 }

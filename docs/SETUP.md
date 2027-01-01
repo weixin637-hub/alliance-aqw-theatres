@@ -54,6 +54,21 @@ Turn on two-factor sign-in for your Discord account too. Owner, admin and staff 
 
 The privacy notice needs a way to reach you, such as a new email address or a Discord support channel. Put it in `CONTACT` in `src/config.ts`.
 
+## 7. Turn on GIFs
+
+GIFs come from KLIPY. Without its key the chat works, but has no GIF button.
+
+1. Open <https://partner.klipy.com> and create an account. If it asks for a payment card, stop.
+2. Go to **API Keys** and create a platform for the site. Copy the key. Leave advertisements off.
+3. In Cloudflare, open **Workers & Pages → alliance-aqw-theatres → Settings → Variables and secrets**. Under **Production**, add `KLIPY_KEY` with the key as its value and **Secret** as its type.
+4. A new key allows 100 searches an hour for the whole site, which is enough for testing. Before a full movie night, use the Partner Panel to request **Production access**, which KLIPY describes as unlimited.
+
+To try GIFs on your own computer first, make a file named `.env.local` in the project folder with this one line, then restart `npm run dev`. Git ignores this file.
+
+```
+KLIPY_KEY=your key here
+```
+
 ## Trying it on your own computer
 
 `npm run dev` runs the whole site at <http://localhost:8787> with a pretend Discord, so you can sign in as an owner, admin, staff or member without real accounts.

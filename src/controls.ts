@@ -31,7 +31,8 @@ export interface Ground {
  * Looking, walking and gliding between viewpoints.
  *
  * With a mouse, one click hides the cursor and the view then follows every
- * movement; Esc brings the cursor back. Browsers only allow this after a click.
+ * movement. Holding Alt brings the cursor out until it is let go, and Esc brings
+ * it back for good. Browsers only allow capturing the mouse after a click.
  * Where it is refused, the view follows the visible cursor instead and keeps
  * turning while the cursor rests at an edge. Touch screens drag.
  */
@@ -43,9 +44,14 @@ export class Controls {
   touring = false;
   private back = BEHIND;
   private shown = BEHIND;
-  /** Told whenever the mouse starts or stops steering the view. */
-  onSteer?: (steering: boolean) => void;
+  /** Told whenever the mouse starts or stops steering the view. `brief` means it was a quick switch that needs no explaining. */
+  onSteer?: (steering: boolean, brief: boolean) => void;
+  /** After Alt, the mouse steers again only if this agrees. */
+  mayReturn?: () => boolean;
   private steering = false;
+  private brief = false;
+  /** Alt is down and the cursor is out. */
+  private lent = false;
   private follow = false;
   private readonly edge = new THREE.Vector2();
   yaw = 0;
@@ -67,16 +73,37 @@ export class Controls {
   ) {
     camera.rotation.order = 'YXZ';
     addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !(e.code in KEYS)) return;
+      if (e.key === 'Alt' && (this.steering || this.lent)) {
+        // Otherwise the browser would jump to its own menu.
+        e.preventDefault();
+        if (this.steering) {
+          this.release(true);
+          this.lent = true;
+        }
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || (e.altKey && !this.lent) || !(e.code in KEYS)) return;
+      // Walking goes on while Alt is held, without shortcuts such as Alt + Left.
+      if (this.lent) e.preventDefault();
       this.held.add(e.code);
       this.moved();
     });
-    addEventListener('keyup', (e) => this.held.delete(e.code));
-    addEventListener('blur', () => this.held.clear());
+    addEventListener('keyup', (e) => {
+      this.held.delete(e.code);
+      if (e.key !== 'Alt' || !this.lent) return;
+      e.preventDefault();
+      this.lent = false;
+      if (this.mayReturn?.() !== false) this.takeBack();
+    });
+    addEventListener('blur', () => {
+      this.held.clear();
+      // Alt + Tab: the cursor stays out until the next click.
+      this.lent = false;
+    });
 
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') {
-        this.steer();
+        if (!this.lent) this.steer();
         return;
       }
       canvas.setPointerCapture(e.pointerId);
@@ -150,8 +177,9 @@ export class Controls {
   }
 
   /** Let the mouse steer. Must be called from a click or a key press. */
-  async steer() {
+  async steer(brief = false) {
     if (this.steering && !this.follow) return;
+    this.brief = brief;
     try {
       await this.canvas.requestPointerLock();
       this.follow = false;
@@ -163,10 +191,25 @@ export class Controls {
     }
   }
 
+  /** True while the mouse turns the view. */
+  get steers() {
+    return this.steering;
+  }
+
   /** Give the cursor back, for people who press Esc without a captured mouse. */
-  release() {
+  release(brief = false) {
+    this.lent = false;
+    this.brief = brief;
     if (document.pointerLockElement) document.exitPointerLock();
     else if (this.steering) this.setSteering(false);
+  }
+
+  /** Alt was let go. A quick tap can end before the browser has finished letting the mouse out. */
+  private takeBack() {
+    if (document.pointerLockElement) document.addEventListener('pointerlockchange', () => void this.steer(true), { once: true });
+    else void this.steer(true);
+    // If the browser refuses, explain how to go on.
+    setTimeout(() => !this.steering && !this.lent && this.mayReturn?.() !== false && this.onSteer?.(false, false), 600);
   }
 
   private everSteered = false;
@@ -175,7 +218,8 @@ export class Controls {
     this.edge.set(0, 0);
     if (on) this.everSteered = true;
     else this.follow = false;
-    this.onSteer?.(on);
+    this.onSteer?.(on, this.brief);
+    this.brief = false;
   }
 
   goTo(view: View, seconds = 2.2) {
