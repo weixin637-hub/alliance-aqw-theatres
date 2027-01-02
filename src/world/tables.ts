@@ -6,12 +6,12 @@ import { lerp, matrixOf } from './util';
 
 /**
  * Barrel tables with a sunburst top, and the stools around them. The ones between the
- * cars are blue; the snack bar's keep its own cream, turquoise and coral.
+ * cars are blue; the snack bar's are dark wood, brass and oxblood leather, like its counter.
  */
-interface Look { barrel: string; top: string; inlay: [string, string]; rim: Finish; lamp: string; cushion: string; metal: Finish; shade?: [string, string] }
+interface Look { barrel: string; top: string; inlay: [string, string]; rim: Finish; lamp: string; cushion: string; metal: Finish; /** What holds the barrel together, where it isn't iron. */ hoop?: Finish; /** Set for guests of the snack bar. */ served?: boolean }
 const LOOKS: Record<TableStyle, Look> = {
   lot: { barrel: '#2c4f9e', top: '#1d2440', inlay: ['#3f5f9c', '#8a6a3c'], rim: finish('#3a4468', 0.3, true), lamp: '#b79bff', cushion: '#8c2f33', metal: finish('#8a7350', 0.34, true) },
-  snack: { barrel: '#3fb5ae', top: '#f5e5cd', inlay: ['#3fb5ae', '#ff7d6a'], rim: CHROME, lamp: '#ffd08a', cushion: '#ff6a5c', metal: CHROME, shade: ['#f5e5cd', '#3fb5ae'] },
+  snack: { barrel: '#8a5136', top: '#5c3022', inlay: ['#a8683f', '#d9a650'], rim: finish('#4a281c', 0.34), lamp: '#ffd08a', cushion: '#7c2a24', metal: finish('#c08f45', 0.28, true), hoop: finish('#a87c3c', 0.36, true), served: true },
 };
 const TOP = 1.0;
 const R = 0.8;
@@ -43,7 +43,7 @@ function table(look: Look, q: number) {
     p.put(g, finish('#' + wood.clone().multiplyScalar(0.72 + ((i * 7) % 5) * 0.1).getHexString(), 0.62));
   }
   p.put(new THREE.CylinderGeometry(0.325, 0.325, TOP - 0.1, n(20)), finish('#17141c', 0.9), [0, TOP / 2, 0]);
-  const iron = finish('#3b3540', 0.42, true);
+  const iron = look.hoop ?? finish('#3b3540', 0.42, true);
   for (const t of [0.05, 0.26, 0.74, 0.95]) {
     const r = bulge(t) + 0.006;
     p.put(new THREE.CylinderGeometry(r, r, 0.05, n(36), 1, true), iron, [0, 0.03 + t * (TOP - 0.09), 0]);
@@ -84,44 +84,21 @@ function table(look: Look, q: number) {
   // Something to drink: a bottle, a shaker and two glasses.
   const glass = finish('#3d2618', 0.08);
   const lathe = (points: [number, number][], skin: Finish, x: number, z: number) => p.put(new THREE.LatheGeometry(points.map(([a, b]) => new THREE.Vector2(a, b)), n(18)), skin, [x, TOP - 0.01, z]);
-  lathe([[0, 0], [0.034, 0], [0.036, 0.02], [0.036, 0.15], [0.03, 0.18], [0.013, 0.215], [0.012, 0.27], [0.015, 0.272], [0.015, 0.285], [0, 0.285]], look.shade ? finish('#2f7a4f', 0.08) : glass, -0.2, -0.16);
+  lathe([[0, 0], [0.034, 0], [0.036, 0.02], [0.036, 0.15], [0.03, 0.18], [0.013, 0.215], [0.012, 0.27], [0.015, 0.272], [0.015, 0.285], [0, 0.285]], look.served ? finish('#2f7a4f', 0.08) : glass, -0.2, -0.16);
   p.put(new THREE.CylinderGeometry(0.0372, 0.0372, 0.07, n(18), 1, true), finish('#f0dfc0', 0.7), [-0.2, TOP + 0.075, -0.16]);
-  lathe([[0, 0], [0.036, 0], [0.05, 0.15], [0.05, 0.16], [0.046, 0.185], [0.03, 0.21], [0.018, 0.22], [0.018, 0.25], [0, 0.255]], look.shade ? CHROME : GOLD, 0.26, -0.1);
+  lathe([[0, 0], [0.036, 0], [0.05, 0.15], [0.05, 0.16], [0.046, 0.185], [0.03, 0.21], [0.018, 0.22], [0.018, 0.25], [0, 0.255]], look.served ? CHROME : GOLD, 0.26, -0.1);
   for (const [x, z] of [[0.08, -0.36], [-0.34, 0.14]]) {
     lathe([[0, 0], [0.026, 0], [0.027, 0.004], [0.032, 0.085], [0.03, 0.085], [0.0255, 0.01], [0, 0.01]], finish('#c9d6e6', 0.06), x, z);
-    p.put(new THREE.CylinderGeometry(0.0285, 0.026, 0.045, n(14)), finish(look.shade ? '#ff8a6a' : '#c97a2a', 0.1), [x, TOP + 0.025, z]);
+    p.put(new THREE.CylinderGeometry(0.0285, 0.026, 0.045, n(14)), finish(look.served ? '#ff8a6a' : '#c97a2a', 0.1), [x, TOP + 0.025, z]);
   }
 
-  // The snack bar's tables keep their shade.
-  if (look.shade) {
-    p.rod([[0, TOP - 0.02, 0], [0, 2.86, 0]], 0.026, CHROME, 10);
-    const ribs = 8;
-    for (let i = 0; i < ribs; i++) {
-      const a0 = (i / ribs) * Math.PI * 2;
-      const a1 = ((i + 1) / ribs) * Math.PI * 2;
-      const P = (a: number, k: number, sag = 0): [number, number, number] => [Math.cos(a) * 1.55 * k, 2.82 - 0.56 * Math.pow(k, 1.35) - sag, Math.sin(a) * 1.55 * k];
-      const pos: number[] = [];
-      const idx: number[] = [];
-      const steps = 5;
-      for (let k = 0; k <= steps; k++) for (const [a, mid] of [[a0, 0], [(a0 + a1) / 2, 1], [a1, 0]]) pos.push(...P(a, (k / steps) * (mid ? 0.975 : 1), mid ? -0.02 * (k / steps) : 0));
-      for (let k = 0; k < steps; k++) for (const c of [0, 1]) { const b = k * 3 + c; idx.push(b, b + 1, b + 3, b + 1, b + 4, b + 3); }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setIndex(idx);
-      g.computeVertexNormals();
-      const cloth = finish(look.shade[i % 2], 0.85);
-      p.put(g, cloth);
-      // A scalloped edge hangs below.
-      const edge = new THREE.Shape();
-      const half = Math.sin(Math.PI / ribs) * 1.55;
-      edge.moveTo(-half, 0);
-      edge.quadraticCurveTo(-half / 2, -0.24, 0, -0.1);
-      edge.quadraticCurveTo(half / 2, -0.24, half, 0);
-      const am = (a0 + a1) / 2;
-      p.put(new THREE.ShapeGeometry(edge, 5), cloth, [Math.cos(am) * 1.55 * Math.cos(Math.PI / ribs), 2.26, Math.sin(am) * 1.55 * Math.cos(Math.PI / ribs)], [0, Math.PI / 2 - am, 0]);
-      if (p.fine) p.rod([P(a0, 0.02), P(a0, 0.5), P(a0, 1)].map(([x, y, z]) => [x, y - 0.012, z]), 0.007, CHROME, 5);
-    }
-    p.put(new THREE.SphereGeometry(0.045, n(14), 8), finish('#ff6a5c', 0.3), [0, 2.88, 0]);
+  // The snack bar's tables have a candle in red glass, napkins, and two squeeze bottles.
+  if (look.served) {
+    lathe([[0, 0], [0.04, 0], [0.055, 0.03], [0.05, 0.085], [0.042, 0.1]], finish('#a8232c', 0.1), 0, 0.02);
+    p.light(new THREE.SphereGeometry(0.034, n(12), 8), '#ffb45a', 1.5, [0, TOP + 0.08, 0.02]);
+    p.box(0.14, 0.1, 0.07, 0.01, CHROME, [0.02, TOP + 0.04, 0.24], [0, 0.3, 0]);
+    p.box(0.12, 0.11, 0.045, 0.01, finish('#fff6e6', 0.9), [0.02, TOP + 0.055, 0.24], [0, 0.3, 0]);
+    for (const [i, x] of [-0.13, -0.22].entries()) lathe([[0, 0], [0.026, 0], [0.028, 0.01], [0.028, 0.1], [0.02, 0.118], [0.01, 0.125], [0.004, 0.16], [0, 0.16]], finish(['#c8302e', '#e9b23e'][i], 0.35), x, 0.2);
   }
   return p.done();
 }
@@ -130,6 +107,7 @@ function stool(look: Look, q: number) {
   const p = new Parts(q);
   const turned = (points: [number, number][], skin: Finish, sides = 30) => p.put(new THREE.LatheGeometry(points.map(([a, b]) => new THREE.Vector2(a, b)), p.n(sides, 10)), skin);
   const h = 0.76;
+  if (look.served) return tavernStool(look, p, turned);
   // A plump cushion with a button and piping, in a metal cup.
   turned([[0.004, h - 0.012], [0.05, h], [0.13, h - 0.002], [0.19, h - 0.02], [0.212, h - 0.048], [0.205, h - 0.075], [0.17, h - 0.085]], finish(look.cushion, 0.4), 36);
   p.put(new THREE.TorusGeometry(0.207, 0.006, 6, p.n(36, 12)), finish('#' + new THREE.Color(look.cushion).multiplyScalar(0.55).getHexString(), 0.5), [0, h - 0.07, 0], [Math.PI / 2, 0, 0]);
@@ -141,6 +119,45 @@ function stool(look: Look, q: number) {
   for (let i = 0; i < 3; i++) p.rod([[0, 0.25, 0], [Math.cos(i * 2.094) * 0.145, 0.27, Math.sin(i * 2.094) * 0.145]], 0.006, look.metal, 5);
   turned([[0.03, 0.1], [0.045, 0.075], [0.09, 0.062], [0.095, 0.05], [0.145, 0.042], [0.15, 0.03], [0.198, 0.022], [0.205, 0.008], [0.205, 0]], look.metal, 34);
   p.put(new THREE.TorusGeometry(0.12, 0.003, 5, p.n(28, 12)), BLACK, [0, 0.0465, 0], [Math.PI / 2, 0, 0]);
+  return p.done();
+}
+
+/** A bar stool of dark wood: a buttoned leather seat on a turned ring, with four splayed legs and a brass foot rail. */
+function tavernStool(look: Look, p: Parts, turned: (points: [number, number][], skin: Finish, sides?: number) => void) {
+  const h = 0.76;
+  const wood = finish('#6b3b28', 0.42);
+  const pale = finish('#8a5136', 0.42);
+  const hide = finish(look.cushion, 0.44);
+  const seam = finish('#4a1613', 0.5);
+  turned([[0.004, h - 0.014], [0.05, h - 0.001], [0.13, h - 0.003], [0.185, h - 0.02], [0.206, h - 0.048], [0.2, h - 0.072]], hide, 36);
+  // Creases run from the middle button to six more.
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.0472;
+    p.rod([[0.016 * Math.cos(a), h - 0.008, 0.016 * Math.sin(a)], [0.1 * Math.cos(a), h + 0.0005, 0.1 * Math.sin(a)], [0.176 * Math.cos(a), h - 0.014, 0.176 * Math.sin(a)]], 0.0022, seam, 4);
+    if (p.fine) p.put(new THREE.SphereGeometry(0.009, 8, 5), look.metal, [0.11 * Math.cos(a + 0.52), h + 0.0005, 0.11 * Math.sin(a + 0.52)], [0, 0, 0], [1, 0.5, 1]);
+  }
+  p.put(new THREE.SphereGeometry(0.014, 10, 6), look.metal, [0, h - 0.008, 0], [0, 0, 0], [1, 0.5, 1]);
+  // Nails hold the leather to the ring below it.
+  turned([[0.2, h - 0.07], [0.213, h - 0.074], [0.216, h - 0.094], [0.208, h - 0.114], [0.19, h - 0.12], [0, h - 0.12]], wood, 36);
+  const nails = p.n(40, 14);
+  for (let i = 0; i < nails; i++) p.put(new THREE.SphereGeometry(0.0055, 5, 4), look.metal, [Math.cos((i / nails) * 6.283) * 0.2045, h - 0.068, Math.sin((i / nails) * 6.283) * 0.2045]);
+  const leg = (a: number, y: number): [number, number, number] => {
+    const r = 0.215 - (y / (h - 0.11)) * 0.085;
+    return [Math.cos(a) * r, y, Math.sin(a) * r];
+  };
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    const [top, foot] = [new THREE.Vector3(...leg(a, h - 0.11)), new THREE.Vector3(...leg(a, 0))];
+    // Turned legs swell and narrow, with a brass shoe at the foot.
+    const long = top.distanceTo(foot);
+    const g = new THREE.LatheGeometry([[0, 0], [0.013, 0], [0.0145, 0.05], [0.0165, 0.14], [0.02, 0.2], [0.014, 0.225], [0.021, 0.245], [0.0145, 0.27], [0.018, 0.4], [0.021, 0.5], [0.015, 0.54], [0.022, 0.56], [0.019, long]].map(([r, y]) => new THREE.Vector2(r, y)), p.n(14, 6));
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(foot).normalize()));
+    p.put(g, i % 2 ? wood : pale, foot.toArray());
+    p.put(new THREE.CylinderGeometry(0.0155, 0.017, 0.045, p.n(12, 6)), look.metal, leg(a, 0.0225));
+    for (const [y, r] of [[0.2, 0.011], [0.46, 0.009]] as const) if (y > 0.3) p.rod([leg(a, y), leg(a + Math.PI / 2, y)], r, wood, 6);
+  }
+  const rail = Math.hypot(leg(0, 0.25)[0], leg(0, 0.25)[2]) + 0.004;
+  p.put(new THREE.TorusGeometry(rail, 0.0095, 7, p.n(36, 14)), look.metal, [0, 0.25, 0], [Math.PI / 2, 0, 0]);
   return p.done();
 }
 
@@ -159,7 +176,7 @@ export function makeTables(env: THREE.Texture, glow: THREE.Material, full: boole
     }
   };
   for (const style of ['lot', 'snack'] as const) {
-    add(table(LOOKS[style], q), TABLES.filter((t) => t.style === style).map((t, i) => matrixOf({ at: [t.x, 0, t.z], turn: [0, t.turn + i * 1.3, 0] })));
+    add(table(LOOKS[style], q), TABLES.filter((t) => t.style === style).map((t, i) => matrixOf({ at: [t.x, t.y, t.z], turn: [0, t.turn + i * 1.3, 0] })));
     add(stool(LOOKS[style], q), STOOLS.filter((t) => t.style === style).map((t, i) => matrixOf({ at: [t.x, t.y, t.z], turn: [0, lerp(0, 2, (i * 0.37) % 1), 0] })));
   }
   return group;

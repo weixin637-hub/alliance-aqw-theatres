@@ -2,7 +2,7 @@
 export const SCREEN = { width: 26, height: 14.625, x: 0, y: 14.4, z: -40, curve: 1.5 } as const;
 /** The two buildings stand right beside the parked cars: gas station on the right, snack bar behind the back row. */
 export const SNACK_BAR = { x: 23.2, z: 18.2, turn: -2.05 } as const;
-export const GAS_STATION = { x: 27, z: -8, turn: -1.35 } as const;
+export const GAS_STATION = { x: 31.1, z: -8.9, turn: -1.35 } as const;
 /** The film projector stands behind the back row. */
 export const PROJECTOR = { x: -7, z: 17 } as const;
 /** How far from the middle of the lot a visitor may walk. */
@@ -13,13 +13,27 @@ export const RUN_SPEED = 8.5;
 /** Where people first stand, in a loose crowd just inside the gate. */
 export const ARRIVE = { x: 3, z: 25 } as const;
 
-/** True inside the snack bar's four walls, where only staff may go. */
+/**
+ * The snack bar's terrace, measured from the snack bar: a wooden deck whose two front corners
+ * are cut off. A low stone wall closes it in, except in the middle of the front and at the back.
+ */
+export const SNACK_DECK = { lift: 0.18, half: 9.6, back: -4.9, bend: 7.6, front: 11.3, frontHalf: 6.2, opening: 3.5, wallFrom: 4.3 } as const;
+
+/** The kitchen behind the snack bar, measured from the snack bar, and the way into it. */
+export const SNACK_KITCHEN = { left: -6.4, right: 4.6, back: -8.7, front: -3.58, door: { from: -5.93, to: -4.87, top: 2.38 } } as const;
+/** The ice cream van, near the snack bar on the side of the gate. It sells from its right side. */
+export const ICE_VAN = { x: 13.2, z: 31, turn: 2.51 } as const;
+
+/** True inside the snack bar and its kitchen, where only staff may go. */
 export function insideSnackBar(x: number, z: number) {
   const dx = x - SNACK_BAR.x;
   const dz = z - SNACK_BAR.z;
   const c = Math.cos(SNACK_BAR.turn);
   const s = Math.sin(SNACK_BAR.turn);
-  return Math.abs(dx * c - dz * s) < 7.2 && Math.abs(dx * s + dz * c) < 2.9;
+  const [lx, lz] = [dx * c - dz * s, dx * s + dz * c];
+  if (Math.abs(lx) < 7.2 && Math.abs(lz) < 2.9) return true;
+  const k = SNACK_KITCHEN;
+  return lx > k.left && lx < k.right && lz > k.back && lz < k.front;
 }
 
 // ---- The crew's terrace ----
@@ -123,11 +137,12 @@ function parked(i: number): ParkedCar {
   if (!nose) return { type, x: b.x, y: 0, z: b.z, turn: b.turn + lean };
   return { type, x: b.x + Math.cos(b.turn) * shift, y: 0, z: b.z - Math.sin(b.turn) * shift, turn: b.turn + lean - (nose * Math.PI) / 2, side: nose === 1 ? -1 : 1 };
 }
+/** Parked between two rows of pumps, a little askew so that people on its hood face the movie. */
 function atPump(): ParkedCar {
-  const [x, z] = [-4.4, 7.5];
+  const [x, z] = [-5.2, 7.3];
   const c = Math.cos(GAS_STATION.turn);
   const s = Math.sin(GAS_STATION.turn);
-  return { type: 'convertible', x: GAS_STATION.x + x * c + z * s, y: 0, z: GAS_STATION.z - x * s + z * c, turn: GAS_STATION.turn + Math.PI / 2 };
+  return { type: 'convertible', x: GAS_STATION.x + x * c + z * s, y: 0, z: GAS_STATION.z - x * s + z * c, turn: GAS_STATION.turn + Math.PI / 2 + 0.15 };
 }
 /** The crew's eight cars first, then the parking lot, then one customer at the pumps. */
 export const CARS: readonly ParkedCar[] = [
@@ -162,23 +177,23 @@ function sideways(type: CarType, side: 1 | -1): Spot[] {
 
 // ---- Tables with stools ----
 export type TableStyle = 'lot' | 'snack';
-export interface Table { style: TableStyle; x: number; z: number; turn: number }
+export interface Table { style: TableStyle; x: number; y: number; z: number; turn: number }
 export interface Stool { style: TableStyle; x: number; y: number; z: number; /** Where someone stands after getting up. */ out: { x: number; z: number } }
 /** Empty bays that hold a table instead of a car. */
 const TABLE_BAYS = [2, 7, 17, 20, 21, 27];
 const moved = (from: { x: number; z: number; turn: number }, x: number, z: number) => ({ x: from.x + x * Math.cos(from.turn) + z * Math.sin(from.turn), z: from.z - x * Math.sin(from.turn) + z * Math.cos(from.turn) });
-/** The snack bar's two tables with shades, measured from the snack bar. */
-const SNACK_TABLES = [-5, 5.2].map((x) => moved(SNACK_BAR, x, 9.55));
+/** The three tables on the snack bar's terrace, measured from the snack bar. */
+const SNACK_TABLES = [-5.1, 0, 5.1].map((x) => moved(SNACK_BAR, x, 8.25));
 export const TABLES: readonly Table[] = [
-  ...TABLE_BAYS.map((i) => ({ style: 'lot' as const, ...BAYS[i] })),
-  ...SNACK_TABLES.map((t) => ({ style: 'snack' as const, ...t, turn: SNACK_BAR.turn })),
+  ...TABLE_BAYS.map((i) => ({ style: 'lot' as const, y: 0, ...BAYS[i] })),
+  ...SNACK_TABLES.map((t) => ({ style: 'snack' as const, ...t, y: SNACK_DECK.lift, turn: SNACK_BAR.turn })),
 ];
 export const STOOLS: readonly Stool[] = [
   // One on each side of a table, and one behind it.
   ...TABLES.filter((t) => t.style === 'lot').flatMap((t) => [[-1.14, 0.2], [0.16, 1.18], [1.14, 0.1]].map(([x, z]) => ({ style: 'lot' as const, ...moved(t, x, z), y: 0, out: moved(t, x * 1.58, z + (Math.abs(x) < 1 ? 0.8 : 0.35)) }))),
   ...TABLES.filter((t) => t.style === 'snack').flatMap((t) => [0.25, 0.75, 1.25, 1.75].map((k) => {
     const [x, z] = [Math.cos(k * Math.PI) * 1.24, Math.sin(k * Math.PI) * 1.24];
-    return { style: 'snack' as const, ...moved(t, x, z), y: 0, out: moved(t, x * 1.62, z * 1.62) };
+    return { style: 'snack' as const, ...moved(t, x, z), y: 0.17, out: moved(t, x * 1.62, z * 1.62) };
   })),
   // Along the counter, on the snack bar's own floor.
   ...Array.from({ length: 9 }, (_, i) => ({ style: 'snack' as const, ...moved(SNACK_BAR, -6.4 + i * 1.6, 4.62), y: 0.17, out: moved(SNACK_BAR, -6.4 + i * 1.6, 5.6) })),

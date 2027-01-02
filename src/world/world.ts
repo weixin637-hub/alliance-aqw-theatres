@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { mayEnter } from '../access';
 import { GAS_STATION, PROJECTOR, SCREEN, SNACK_BAR, SUNSET } from '../config';
 import { halo, makeRain } from './air';
-import { makeGate, makePolesAndLights } from './buildings';
+import { makeGate, makePoles } from './buildings';
 import { makeCars } from './cars';
 import { makeGasStation } from './gas-station';
-import { BAYS, CARS, downHill, STOOLS, TABLES, toTerrace } from '../../shared/layout.ts';
+import { BAYS, CARS, downHill, ICE_VAN, STOOLS, TABLES, toTerrace } from '../../shared/layout.ts';
 import { boulderGeometry, makeCliffs, makeGround } from './land';
 import { Movie } from './movie';
 import { C } from './palette';
@@ -18,6 +18,7 @@ import { makeSnackBar } from './snack-bar';
 import { makeRidges, makeSky, makeStars } from './sky';
 import { makeSplashes } from './splashes';
 import { makeTables } from './tables';
+import { makeVan } from './van';
 import { hillFloor, makeTerrace } from './terrace';
 import { lerp, noiseTexture, rng } from './util';
 
@@ -62,7 +63,8 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   const env = pmrem.fromScene(skyOnly, 0.02, 0.1, 900).texture;
   pmrem.dispose();
 
-  scene.add(sky.dome, stars.stars, makeRidges());
+  const ridges = makeRidges();
+  scene.add(sky.dome, stars.stars, stars.falling, sky.moon, ridges);
 
   const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide });
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -79,8 +81,10 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   const floors: Floor[] = [];
   const doors: Door[] = [];
   const roofs: Block[] = [];
-  const station = makeGasStation(solid, glow, room, full);
-  for (const [b, at] of [[makeSnackBar(solid, glow, room, full), SNACK_BAR], [station, GAS_STATION]] as const) {
+  const station = makeGasStation(solid, glow, room, env, full);
+  const van = makeVan(env, glow, room, full);
+  const snackBar = makeSnackBar(solid, glow, room, full);
+  for (const [b, at] of [[snackBar, SNACK_BAR], [station, GAS_STATION], [van, ICE_VAN]] as const) {
     scene.add(b.group);
     const world = <T extends Block>(q: T) => toWorld(q, at.x, at.z, at.turn);
     for (const d of b.doors) doors.push({ ...d, block: world(d.block) });
@@ -93,7 +97,7 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   doors.push(terrace.gate);
   walls.push(...terrace.walls, ...doors.map((d) => d.block));
   const projector = makeProjector(env, glow, full);
-  scene.add(projector.group, makeGate(solid, glow), makePolesAndLights(solid, glow));
+  scene.add(projector.group, makeGate(solid, glow), makePoles(solid));
 
   // Tables between the cars and by the snack bar.
   scene.add(makeTables(env, glow, full));
@@ -116,13 +120,14 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   const ct = Math.cos(SNACK_BAR.turn);
   const st = Math.sin(SNACK_BAR.turn);
 
-  const forecourt = toWorld({ x: 0.8, z: 0.5, hx: 14.5, hz: 11.5, turn: 0 }, GAS_STATION.x, GAS_STATION.z, GAS_STATION.turn);
+  const forecourt = toWorld({ x: -1.8, z: 2.4, hx: 17, hz: 13.5, turn: 0 }, GAS_STATION.x, GAS_STATION.z, GAS_STATION.turn);
   const keepClear = (x: number, z: number) =>
     inside(forecourt, x, z) ||
     onCrewGround(x, z) ||
     bays.some((b) => Math.hypot(b.x - x, b.z - z) < 3.3) ||
     Math.hypot(SNACK_BAR.x - 3 - x, SNACK_BAR.z - 2 - z) < 15 ||
     Math.hypot(PROJECTOR.x - x, PROJECTOR.z - z) < 3.6 ||
+    Math.hypot(ICE_VAN.x - x, ICE_VAN.z - z) < 5 ||
     (Math.abs(x) < 17 && z < -34 && z > -48);
   scene.add(makePlants(full, keepClear));
 
@@ -139,7 +144,8 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
   scene.add(scatter(boulderGeometry(4), new THREE.MeshLambertMaterial({ vertexColors: true }), rocks, true));
 
   // --- Light ---
-  scene.add(new THREE.HemisphereLight('#9c9be6', '#7d5f80', 1.12));
+  const air = new THREE.HemisphereLight('#9c9be6', '#7d5f80', 1.12);
+  scene.add(air);
   const dusk = new THREE.DirectionalLight('#ff9c6c', 2.5);
   // Real sunset light would only rake the far side, so it is nudged to graze the lot.
   dusk.position.set(SUNSET[0] * 120, 44, SUNSET[2] * 30);
@@ -199,6 +205,8 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
 
   const splashes = makeSplashes(renderer, scene, full);
   weather.add(splashes.splashes);
+  // Sunny's mirror shows the finished room.
+  station.mirror.reflect(renderer, scene);
 
   /** A spot in the gas station, in world coordinates. */
   const inStation = (p: { x: number; y: number; z: number }) => {
@@ -212,6 +220,19 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
     if (o instanceof THREE.Mesh && o.name === STOCK) shelves.push({ mesh: o, at: new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()) });
   });
 
+  /** The sky changes a little all the time, and the last light follows it. */
+  /** Seconds to use in place of the real clock, for tests. */
+  const clock: { at?: number } = {};
+  const heavens = () => {
+    const seconds = clock.at ?? Date.now() / 1000;
+    sky.tick(seconds);
+    stars.tick(seconds, sky.now.stars);
+    const { sun } = sky.now;
+    dusk.intensity = 2.5 * sun;
+    air.intensity = 1.12 * (0.55 + 0.45 * sun);
+  };
+
+  const distant = [snackBar.group, van.group, terrace.group, projector.group, screen.group, fleet.group, weather];
   const soft = new THREE.Color();
   const shared = new SharedPicture();
   let source: HTMLVideoElement | undefined;
@@ -226,6 +247,23 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
       ground.setPicture(texture);
     },
     walls,
+    /** The ice cream man: where he stands and looks, and the spot in front of him. */
+    vendor: van.vendor,
+    /** Sunny's mirror, which has to be drawn before the view that it is seen in. */
+    mirror: station.mirror,
+    /** Slow graphics chips leave out of the mirror what stands far beyond the windows. */
+    drawMirror(camera: THREE.Camera) {
+      const shown = station.mirror.modest ? distant.filter((o) => o.visible) : [];
+      for (const o of shown) o.visible = false;
+      station.mirror.draw(renderer, scene, camera);
+      for (const o of shown) o.visible = true;
+    },
+    /** Everyone who works in the kitchen, and what moves along with them. */
+    cooks: snackBar.cooks.map((c) => {
+      const w = toWorld({ x: c.at[0], z: c.at[2], hx: 0, hz: 0, turn: c.turn }, SNACK_BAR.x, SNACK_BAR.z, SNACK_BAR.turn);
+      return { job: c.job, at: new THREE.Vector3(w.x, c.at[1], w.z), yaw: w.turn };
+    }),
+    cook: snackBar.cook,
     /** Sunny's ledge, the trying-on stage and the camera's place. Sunny faces the front; the stage faces the camera. */
     dressing: { seat: inStation(station.seat), stage: inStation(station.stage), view: inStation(station.view), turn: GAS_STATION.turn },
     /** Height of the floor underfoot. */
@@ -244,6 +282,7 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
       for (const s of shelves) s.mesh.visible = s.at.distanceTo(eye) < (full ? 38 : 28);
     },
     rain: weather,
+    clock,
     setPixelRatio: stars.setRatio,
     update(time: number, dt: number) {
       if (source) soft.copy(shared.tint(dt));
@@ -254,9 +293,10 @@ export function buildWorld(renderer: THREE.WebGLRenderer, detail: Detail) {
       spill.color.copy(soft);
       spill.intensity = 78;
       screenHalo.material.color.copy(soft);
-      sky.tick(time);
+      heavens();
       projector.tick(time, soft);
       station.tick?.(time);
+      snackBar.tick?.(time);
       rain.tick(time);
       splashes.tick(time);
     },

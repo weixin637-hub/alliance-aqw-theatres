@@ -136,6 +136,10 @@ test('movie pieces are checked', () => {
 test('the snack bar is where the server thinks it is', () => {
   assert.ok(insideSnackBar(SNACK_BAR.x, SNACK_BAR.z));
   assert.ok(!insideSnackBar(SNACK_BAR.x - 6, SNACK_BAR.z));
+  // The kitchen behind it is for staff too, but not the sand around it or the deck in front.
+  const at = (x: number, z: number) => [SNACK_BAR.x + x * Math.cos(SNACK_BAR.turn) + z * Math.sin(SNACK_BAR.turn), SNACK_BAR.z - x * Math.sin(SNACK_BAR.turn) + z * Math.cos(SNACK_BAR.turn)] as const;
+  assert.ok(insideSnackBar(...at(0, -6)) && insideSnackBar(...at(-5, -8)));
+  assert.ok(!insideSnackBar(...at(0, -10)) && !insideSnackBar(...at(7, -6)) && !insideSnackBar(...at(0, 6)));
 });
 test('MP4 boxes add up and point at the media', () => {
   const setup = setupPart({ width: 1280, height: 720, avcC: new Uint8Array(20), audio: { codec: 'aac', config: new Uint8Array([0x11, 0x90]), rate: 48000, channels: 2 } });

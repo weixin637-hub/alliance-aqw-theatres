@@ -10,7 +10,7 @@ import type { Piece } from './looks';
  * of which move to show. Files come from scripts/avatars.
  */
 export interface Move { at: number; count: number; seconds: number; stride?: number }
-interface Rig { bones: number; rows: number; moves: Record<'idle' | 'walk' | 'jog', Move> & { run?: Move; sit: Move; chat?: Move }; tall: number; /** Height while sitting, where it isn't the usual share. */ seated?: number; data: Span }
+interface Rig { bones: number; rows: number; moves: Record<'idle' | 'walk' | 'jog', Move> & { run?: Move; sit: Move; chat?: Move; hello?: Move; work?: Move }; tall: number; /** Height while sitting, where it isn't the usual share. */ seated?: number; data: Span }
 type Span = [at: number, length: number];
 interface Part { count: number; p: Span; n: Span; u: Span; j: Span; w: Span; levels: Span[] }
 interface Head { reach: number; fps: number; rigs: Record<string, Rig>; parts: Record<string, Part>; pics: Record<string, Span> }
@@ -49,8 +49,8 @@ async function download(url: string) {
   }
 }
 
-/** Everyone in the room, plus Sunny and the trial figure in the dressing room. */
-const MOST = MAX_PEOPLE + 2;
+/** Everyone in the room, plus Sunny, the trial figure in the dressing room, the ice cream man and four cooks. */
+const MOST = MAX_PEOPLE + 7;
 
 interface Batch { mesh: THREE.InstancedMesh; move: THREE.InstancedBufferAttribute; n: number }
 

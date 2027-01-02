@@ -132,17 +132,20 @@ export function pendant(x: number, y: number, z: number, top: number, color: str
   };
 }
 
-/** A printed sign, menu or poster. */
-export function poster(w: number, h: number, draw: (g: CanvasRenderingContext2D, W: number, H: number) => void, p: Placement, brightness = 0.85) {
+/** A printed sign, menu or poster. Small print can ask to be drawn `sharp` times finer. */
+export function poster(w: number, h: number, draw: (g: CanvasRenderingContext2D, W: number, H: number) => void, p: Placement, brightness = 0.85, sharp = 1) {
   const W = Math.round(w * 220);
   const H = Math.round(h * 220);
-  const mat = new THREE.MeshBasicMaterial({ map: canvasTexture(W, H, (g) => draw(g, W, H)) });
+  const mat = new THREE.MeshBasicMaterial({ map: canvasTexture(W * sharp, H * sharp, (g) => {
+    g.scale(sharp, sharp);
+    draw(g, W, H);
+  }) });
   mat.color.setScalar(brightness);
   return new THREE.Mesh(place(new THREE.PlaneGeometry(w, h), p), mat);
 }
 
 /** A rounded rectangle as a flat shape. */
-function rounded<T extends THREE.Path>(s: T, w: number, h: number, r: number) {
+export function rounded<T extends THREE.Path>(s: T, w: number, h: number, r: number) {
   s.moveTo(-w / 2 + r, -h / 2);
   s.lineTo(w / 2 - r, -h / 2);
   s.absarc(w / 2 - r, -h / 2 + r, r, -Math.PI / 2, 0, false);

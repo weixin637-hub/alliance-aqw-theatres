@@ -2,6 +2,7 @@ export const C = {
   zenith: '#17163f',
   skyHigh: '#3d3580',
   skyLow: '#8f639f',
+  skyPink: '#c0649c',
   horizon: '#ff9a78',
   horizonCool: '#7a68ad',
   haze: '#6c5b9c',

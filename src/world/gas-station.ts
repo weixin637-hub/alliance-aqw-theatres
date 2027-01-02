@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GAS_STATION } from '../config';
 import { makeOutfitters } from './outfitters';
 import { C } from './palette';
+import { ISLAND, makePumps, ROUND, type Forecourt } from './pumps';
 import { bakeRoom, block, frame, glassPane, panel, poster, type Building, type Lamp } from './room';
 import { makeShop, type RoomSize } from './shop';
 import { bar, box, merge, neonText, paint, place, rng } from './util';
@@ -16,7 +17,7 @@ import { bar, box, merge, neonText, paint, place, rng } from './util';
 const HALL = { left: -8.6, right: 9.4, back: -9.2, middle: 0.8 };
 const WALL_TOP = 4.05;
 const BAND_TOP = 5;
-const CANOPY = { left: -10.6, right: 11, back: -0.9, front: 9.3, under: 4.4, top: 5.3 };
+const CANOPY = { left: -16.5, right: 11, back: -0.9, front: 13.5, under: 4.4, top: 5.3, corner: 5.5 };
 const DEPTH = -HALL.back;
 const MID_Z = HALL.back / 2;
 const FLOOR = 0.16;
@@ -25,15 +26,21 @@ const DOOR_HEIGHT = 2.45;
 const ARCH = { from: -3, to: -0.2, top: 2.55 };
 const SHOP: RoomSize & { x: number } = { x: (HALL.left + HALL.middle) / 2, w: HALL.middle - HALL.left, d: DEPTH, floor: FLOOR, ceiling: CEILING, door: { x: 0, width: 2 }, arch: ARCH };
 const DRESSING: RoomSize & { x: number } = { x: (HALL.middle + HALL.right) / 2, w: HALL.right - HALL.middle, d: DEPTH, floor: FLOOR, ceiling: CEILING, door: { x: -0.5, width: 2 }, arch: ARCH };
-const PUMP_Z = 5;
-const ISLANDS = [-5.3, 5.9];
+/** Four islands of two pumps around the lit column, and two more pumps by the big column at the far end. */
+const ISLANDS = [[-5.3, 4.7], [5.9, 4.7], [-5.3, 9.9], [5.9, 9.9]].map(([x, z]) => ({ x, z }));
+const FAR_END = { x: -12.1, z: 7.3 };
+const MIDDLE = { x: 0.3, z: 7.3 };
+const NEAR_END = { x: 9.5, z: 7.3 };
+/** Pumps turn their hoses away from each other. */
+const pair = ({ x, z }: { x: number; z: number }, apart: number) => [-1, 1].map((s) => ({ x: x + s * apart, z, turn: s < 0 ? Math.PI : 0 }));
+const FORECOURT: Forecourt = { islands: ISLANDS, posts: ISLANDS, round: FAR_END, pumps: [...ISLANDS.flatMap((i) => pair(i, 1.35)), ...pair(FAR_END, 1.85)] };
 
 const PINK = '#edc4ae';
 const PALE = '#cfdbe4';
 const TILE = '#cf5f38';
 const BAND = '#d0662f';
 const BRONZE = '#5b3a42';
-const PUMP = '#b92f33';
+const PLASTER = '#e9e6e2';
 const AMBER = ['#ffb04e', '#ffa53f', '#ffbd66', '#f59a38'];
 
 /** A rectangle with its own rounding at each corner: front left, front right, back right, back left. */
@@ -53,7 +60,7 @@ function slabShape(x0: number, x1: number, z0: number, z1: number, [fl, fr, br, 
   return s;
 }
 const deck = (s: THREE.Shape, y0: number, y1: number, color: string) => paint(new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false, curveSegments: 18 }).rotateX(-Math.PI / 2).translate(0, y0, 0), color);
-const canopy = (grow: number) => slabShape(CANOPY.left - grow, CANOPY.right + grow, CANOPY.back, CANOPY.front + grow, [3.8 + grow, 3.8 + grow, 0, 0]);
+const canopy = (grow: number) => slabShape(CANOPY.left - grow, CANOPY.right + grow, CANOPY.back, CANOPY.front + grow, [CANOPY.corner + grow, CANOPY.corner + grow, 0, 0]);
 const hallRoof = (grow: number) => slabShape(HALL.left - grow, HALL.right + grow, HALL.back - grow, 0.3, [0.2, 0.2, 1, 1.4 + grow]);
 const annexRoof = (grow: number) => slabShape(HALL.right - 0.5, 12.9 + grow, HALL.back + 0.1 - grow, -2 + grow, [0.1, 1.1, 1.1, 0]);
 
@@ -92,7 +99,7 @@ class Facets {
   }
 }
 
-export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room: THREE.Material, full: boolean) {
+export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room: THREE.Material, env: THREE.Texture, full: boolean) {
   const group = new THREE.Group();
   group.position.set(GAS_STATION.x, 0, GAS_STATION.z);
   group.rotation.y = GAS_STATION.turn;
@@ -107,7 +114,7 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
   const amber = () => AMBER[Math.floor(rand() * AMBER.length)];
 
   // ---- Ground and roofs ----
-  body.push(deck(slabShape(-11.6, 12, 0, 10.3, [4.4, 4.4, 0, 0]), -0.1, 0.07, '#8a7386'));
+  body.push(deck(slabShape(CANOPY.left - 0.9, 12, 0, CANOPY.front + 0.9, [6.2, 6.2, 0, 0]), -0.1, 0.07, '#8a7386'));
   body.push(deck(hallRoof(0.25), -0.1, 0.14, '#7d6b88'), deck(annexRoof(0.1), -0.1, 0.12, '#7d6b88'));
   const band = (shape: (grow: number) => THREE.Shape, y: number) => {
     body.push(deck(shape(0.55), y, y + 0.14, BRONZE), deck(shape(0.5), y + 0.14, y + 0.84, BAND), deck(shape(0.6), y + 0.84, y + 0.97, BRONZE), deck(shape(0.1), y + 0.97, y + 1.12, '#4d3a66'));
@@ -116,26 +123,26 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
   band(annexRoof, 3.45);
   body.push(deck(canopy(-0.1), CANOPY.under + 0.02, CANOPY.under + 0.2, C.cream), deck(canopy(0), CANOPY.under + 0.2, CANOPY.top, BAND), deck(canopy(0.1), CANOPY.top, CANOPY.top + 0.12, '#e9eef2'), deck(canopy(-0.6), CANOPY.top + 0.12, CANOPY.top + 0.28, '#4d3a66'));
   /** A line along the canopy's edge, from back left to back right. */
-  const edge = (grow: number, y: number) => new THREE.CatmullRomCurve3(canopy(grow).getSpacedPoints(90).filter((p) => p.y < 0.3).map((p) => new THREE.Vector3(p.x, y, -p.y)).sort((a, b) => Math.atan2(a.z + 2, a.x - 0.2) - Math.atan2(b.z + 2, b.x - 0.2)), false, 'centripetal');
+  const edge = (grow: number, y: number) => new THREE.CatmullRomCurve3(canopy(grow).getSpacedPoints(90).filter((p) => p.y < 0.3).map((p) => new THREE.Vector3(p.x, y, -p.y)).sort((a, b) => Math.atan2(a.z + 2, a.x + 2.7) - Math.atan2(b.z + 2, b.x + 2.7)), false, 'centripetal');
   for (const y of [0.36, 0.53, 0.7]) body.push(paint(new THREE.TubeGeometry(edge(0.03, CANOPY.under + y), 110, 0.03, 5), '#f0d9bd'));
   lamps.push(paint(new THREE.TubeGeometry(edge(0.06, CANOPY.under + 0.1), 110, 0.045, 6), '#ffb27c', 1.7));
   // Rails that sweep round the canopy's corners.
   for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
-    const cx = s < 0 ? CANOPY.left + 3.8 : CANOPY.right - 3.8;
-    const r = 3.3 - i * 0.12;
+    const cx = s < 0 ? CANOPY.left + CANOPY.corner : CANOPY.right - CANOPY.corner;
+    const r = CANOPY.corner - 0.5 - i * 0.12;
     const line = Array.from({ length: 15 }, (_, k) => {
       const a = (k / 14) * (Math.PI / 2);
-      return new THREE.Vector3(cx + s * Math.sin(a) * r, CANOPY.top + 0.42 + i * 0.3, CANOPY.front - 3.8 + Math.cos(a) * r);
+      return new THREE.Vector3(cx + s * Math.sin(a) * r, CANOPY.top + 0.42 + i * 0.3, CANOPY.front - CANOPY.corner + Math.cos(a) * r);
     });
-    line.unshift(line[0].clone().add(V([-s * 3, 0, 0])));
-    line.push(line[line.length - 1].clone().add(V([0, 0, -3.4])));
+    line.unshift(line[0].clone().add(V([-s * 4.5, 0, 0])));
+    line.push(line[line.length - 1].clone().add(V([0, 0, -5.5])));
     body.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line, false, 'centripetal'), 50, 0.06, 6), i === 1 ? C.turquoise : '#e9eef2'));
     if (i === 2) for (const k of [1, 5, 9, 13, 16]) body.push(bar([line[k].x, CANOPY.top + 0.1, line[k].z], line[k].toArray() as THREE.Vector3Tuple, 0.035, C.steelLight));
   }
 
   // ---- The canopy's ceiling: a sunburst of amber glass ----
   const rim = canopy(-0.55).getSpacedPoints(160).map((p) => new THREE.Vector2(p.x, -p.y));
-  const heart = new THREE.Vector2(HALL.middle, 0.25);
+  const heart = new THREE.Vector2(MIDDLE.x - 1.6, 0.25);
   const reach = (a: number) => {
     const d = new THREE.Vector2(Math.cos(a), Math.sin(a));
     let best = 0;
@@ -153,8 +160,8 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
   };
   const glass = new Facets();
   const plaster = new Facets();
-  const rays = 24;
-  const steps = [0.09, 0.27, 0.5, 0.76, 0.99];
+  const rays = 30;
+  const steps = [0.07, 0.2, 0.37, 0.56, 0.75, 0.91];
   const point = (i: number, k: number): THREE.Vector3Tuple => {
     const a = THREE.MathUtils.lerp(0.06, Math.PI - 0.06, i / rays);
     const r = reach(a) * steps[k];
@@ -166,15 +173,28 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
     if ((i % 6 === 2 || i % 6 === 3) && k % 2 === 1) plaster.add(cell, '#b9a8cf');
     else if ((i + k) % 2) glass.add([cell[0], cell[1], cell[2]], amber(), 0.78), glass.add([cell[0], cell[2], cell[3]], amber(), 0.96);
     else glass.add([cell[0], cell[1], cell[3]], amber(), 0.96), glass.add([cell[1], cell[2], cell[3]], amber(), 0.78);
-    yard.push(bar(cell[0], cell[3], k ? 0.045 : 0.03, BRONZE, 1, 4), bar(cell[3], cell[2], k === 3 ? 0.08 : 0.04, BRONZE, 1, 4));
+    yard.push(bar(cell[0], cell[3], k ? 0.045 : 0.03, BRONZE, 1, 4), bar(cell[3], cell[2], k === steps.length - 2 ? 0.08 : 0.04, BRONZE, 1, 4));
+  }
+  // A border of small triangles runs all the way around, between two bronze lines.
+  const border = 84;
+  const onRim = (i: number, k: number): THREE.Vector3Tuple => {
+    const a = THREE.MathUtils.lerp(0.06, Math.PI - 0.06, i / border);
+    const far = reach(a) * k;
+    return [heart.x + Math.cos(a) * far, CANOPY.under - 0.02, heart.y + Math.sin(a) * far];
+  };
+  for (let i = 0; i < border; i++) {
+    glass.add([onRim(i, 0.925), onRim(i + 0.5, 0.985), onRim(i + 1, 0.925)], amber(), 0.95);
+    plaster.add([onRim(i + 0.5, 0.985), onRim(i + 1, 0.925), onRim(i + 1.5, 0.985)], '#8a5a44');
+    yard.push(bar(onRim(i, 0.995), onRim(i + 1, 0.995), 0.06, BRONZE, 1, 4));
   }
   lamps.push(glass.build());
   yard.push(plaster.build());
-  for (const [x, z] of [[-8, 2.4], [-4.6, 5], [-3.9, 1.5], [0.8, 3.4], [4.6, 1.5], [5.6, 5], [9, 2.4], [0.8, 7.6], [-6.5, 7.6], [7.5, 7.6]]) yardLight.push({ at: [x, 3.9, z], color: '#ffc07a', power: 0.62 });
+  for (const [x, z] of [[-13.5, 3.5], [-14, 8.6], [-9.6, 10.6], [-8, 2.4], [-5.3, 6.2], [-2.4, 9.9], [-0.9, 2.2], [0.3, 11.5], [4.6, 2], [5.9, 6.2], [5.9, 11.2], [9.3, 3], [9, 9.6], [-8.8, 6.6]]) yardLight.push({ at: [x, 3.9, z], color: '#ffc07a', power: 0.62 });
 
   // ---- Columns ----
   // The middle one is lit from inside and opens into a fan at the top.
-  const mx = (ISLANDS[0] + ISLANDS[1]) / 2;
+  const mx = MIDDLE.x;
+  const PUMP_Z = MIDDLE.z;
   yard.push(place(paint(new THREE.CylinderGeometry(0.55, 0.65, 0.4, 24), BRONZE), { at: [mx, 0.27, PUMP_Z] }), place(paint(new THREE.CylinderGeometry(0.17, 0.17, CANOPY.under, 16), BRONZE), { at: [mx, CANOPY.under / 2, PUMP_Z] }));
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
@@ -191,42 +211,46 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
     for (let k = 0; k < 4; k++) petals.add([at(i, k / 4), at(i + 1, k / 4), at(i + 1, (k + 1) / 4), at(i, (k + 1) / 4)], i % 2 ? '#8c5f4e' : '#c08a5c');
   }
   yard.push(petals.build());
-  // Square piers hold up the outer ends.
-  for (const x of [-8.6, 9.2]) {
-    yard.push(place(paint(new RoundedBoxGeometry(1.25, CANOPY.under - 0.1, 1.25, 3, 0.18), PINK), { at: [x, CANOPY.under / 2, 6.1] }), place(paint(new RoundedBoxGeometry(1.36, 0.85, 1.36, 2, 0.16), TILE), { at: [x, 0.48, 6.1] }));
-    for (const [y, c] of [[0.93, BRONZE], [CANOPY.under - 0.5, BRONZE], [CANOPY.under - 0.24, C.gold]] as const) yard.push(place(paint(new RoundedBoxGeometry(1.44, 0.1, 1.44, 2, 0.05), c), { at: [x, y, 6.1] }));
-    for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) for (const s of [-1, 1]) yard.push(box(0.26, 0.13, 0.02, (i + k) % 2 ? '#35538a' : PALE, { at: [x - 0.42 + i * 0.28, 1.08 + k * 0.14, 6.1 + s * 0.635] }));
-  }
-
-  // ---- Pumps: tall, red and round-headed, three on each island ----
-  for (const ix of ISLANDS) {
-    yard.push(place(paint(new RoundedBoxGeometry(4.5, 0.2, 1.5, 3, 0.09), '#3b2732'), { at: [ix, 0.13, PUMP_Z] }), place(paint(new RoundedBoxGeometry(4.3, 0.1, 1.32, 2, 0.04), TILE), { at: [ix, 0.22, PUMP_Z] }));
-    for (let n = -1; n <= 1; n++) {
-      const x = ix + n * 1.42;
-      const z = PUMP_Z;
-      const y0 = 0.27;
-      for (const [w, h, y] of [[0.84, 0.1, 0.05], [0.76, 0.12, 0.15]]) yard.push(place(paint(new RoundedBoxGeometry(w, h, w * 0.86, 2, 0.04), '#2b1f2a'), { at: [x, y0 + y, z] }));
-      for (let i = 0; i < 5; i++) for (const s of [-1, 1]) yard.push(place(paint(new THREE.TorusGeometry(0.032, 0.01, 5, 10), C.gold), { at: [x - 0.24 + i * 0.12, y0 + 0.15, z + s * 0.33] }));
-      yard.push(place(paint(new RoundedBoxGeometry(0.64, 1.36, 0.52, 3, 0.09), PUMP), { at: [x, y0 + 0.89, z] }));
-      for (const [w, h, y] of [[0.52, 0.12, 1.62], [0.4, 0.1, 1.72]]) yard.push(place(paint(new RoundedBoxGeometry(w, h, w * 0.84, 2, 0.04), PUMP), { at: [x, y0 + y, z] }));
-      for (const s of [-1, 1]) {
-        const f = z + s * 0.262;
-        yard.push(box(0.4, 0.96, 0.02, '#33222f', { at: [x, y0 + 0.86, f] }), place(paint(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 20, 1, false, 0, Math.PI), '#33222f'), { at: [x, y0 + 1.34, f], turn: [Math.PI / 2, Math.PI / 2, 0] }));
-        yard.push(box(0.3, 0.2, 0.02, '#fff1d6', { at: [x, y0 + 1.2, f + s * 0.012] }), box(0.22, 0.035, 0.02, '#a92c3c', { at: [x, y0 + 1.24, f + s * 0.02] }), box(0.22, 0.035, 0.02, '#2b1f2a', { at: [x, y0 + 1.16, f + s * 0.02] }));
-        yard.push(bar([x + 0.06, y0 + 0.62, f + s * 0.05], [x + 0.06, y0 + 0.98, f + s * 0.05], 0.018, C.gold, 1, 6), place(paint(new THREE.SphereGeometry(0.035, 10, 8), C.gold), { at: [x + 0.06, y0 + 0.6, f + s * 0.05] }));
-        for (const dx of [-0.26, 0.26]) yard.push(box(0.025, 1.16, 0.02, '#e8b978', { at: [x + dx, y0 + 0.86, f] }));
-      }
-      const hose = new THREE.CatmullRomCurve3([[x + 0.3, 1.66, z], [x + 0.5, 1.5, z + 0.05], [x + 0.5, 0.66, z + 0.08], [x + 0.4, 0.74, z + 0.05], [x + 0.35, 1.15, z + 0.04]].map((v) => V(v as THREE.Vector3Tuple)));
-      yard.push(paint(new THREE.TubeGeometry(hose, 18, 0.022, 6), '#251c2b'), box(0.08, 0.2, 0.06, '#c9b48e', { at: [x + 0.35, 1.24, z + 0.04] }));
-      // Glass measuring jar, then the lit globe.
-      lamps.push(place(paint(new THREE.CylinderGeometry(0.115, 0.115, 0.26, 16), '#ffc76a', 1.15), { at: [x, y0 + 1.93, z] }));
-      for (let i = 0; i < 6; i++) yard.push(bar([x + Math.cos(i * 1.047) * 0.135, y0 + 1.79, z + Math.sin(i * 1.047) * 0.135], [x + Math.cos(i * 1.047) * 0.135, y0 + 2.07, z + Math.sin(i * 1.047) * 0.135], 0.01, C.gold, 1, 4));
-      for (const y of [1.79, 2.08]) yard.push(place(paint(new THREE.CylinderGeometry(0.17, 0.18, 0.05, 18), PUMP), { at: [x, y0 + y, z] }));
-      yard.push(place(paint(new THREE.CylinderGeometry(0.05, 0.1, 0.1, 12), C.gold), { at: [x, y0 + 2.15, z] }));
-      lamps.push(place(paint(new THREE.CylinderGeometry(0.17, 0.17, 0.11, 22), '#ffe6bd', 1.35), { at: [x, y0 + 2.36, z], turn: [Math.PI / 2, 0, 0] }));
-      yard.push(place(paint(new THREE.TorusGeometry(0.175, 0.035, 8, 22), PUMP), { at: [x, y0 + 2.36, z] }));
+  // Round white columns hold up the ends: checks and orange tiles below, and a bronze crown of open fans.
+  const column = ({ x, z }: { x: number; z: number }, r: number, foot: number) => {
+    const ring = (y0: number, y1: number, grow: number, color: string, sides = 40) => yard.push(place(paint(new THREE.CylinderGeometry(r + grow, r + grow, y1 - y0, sides, Math.max(1, Math.round((y1 - y0) / 0.5)), true), color), { at: [x, (y0 + y1) / 2, z] }));
+    const cap = (y: number, h: number, grow: number, color: string) => yard.push(place(paint(new THREE.CylinderGeometry(r + grow, r + grow, h, 40), color), { at: [x, y, z] }));
+    ring(foot, CANOPY.under, 0, PLASTER);
+    const around = Math.round((Math.PI * 2 * r) / 0.24);
+    const tile = (i: number, y: number, h: number, color: string) => {
+      const a = ((i + 0.5) / around) * Math.PI * 2;
+      yard.push(place(paint(new THREE.PlaneGeometry(((Math.PI * 2 * r) / around) * 0.94, h), color), { at: [x + Math.sin(a) * (r + 0.02), y, z + Math.cos(a) * (r + 0.02)], turn: [0, a, 0] }));
+    };
+    ring(foot, 1.46, 0.008, '#7c3423');
+    for (let i = 0; i < around; i++) {
+      for (let k = 0; k < 2; k++) tile(i, foot + 0.09 + k * 0.16, 0.155, (i + k) % 2 ? '#35538a' : PALE);
+      for (let k = 0; k < 4; k++) tile(i, foot + 0.45 + k * 0.205, 0.195, ['#cf5f38', '#c5552f', '#d86b41', '#bd4f2c'][Math.floor(rand() * 4)]);
     }
-  }
+    for (const [y, h, grow, color] of [[foot + 0.03, 0.06, 0.07, BRONZE], [1.48, 0.07, 0.06, BRONZE], [1.55, 0.03, 0.04, C.gold], [3.28, 0.06, 0.05, C.gold], [3.36, 0.1, 0.08, BRONZE], [CANOPY.under - 0.06, 0.12, 0.62, BRONZE]] as const) cap(y, h, grow, color);
+    // The crown.
+    const crown = new Facets();
+    const folds = 36;
+    for (let i = 0; i < folds; i++) for (let k = 0; k < 4; k++) {
+      const at = (n: number, v: number): THREE.Vector3Tuple => {
+        const a = (n / folds) * Math.PI * 2;
+        const far = r + 0.05 + v * v * 0.52 * (1 + (Math.abs(Math.sin((n * Math.PI) / 4)) - 0.5) * 0.3 * v);
+        return [x + Math.sin(a) * far, 3.42 + v * (0.86 - 0.1 * (1 - Math.abs(Math.sin((n * Math.PI) / 4)))), z + Math.cos(a) * far];
+      };
+      crown.add([at(i, k / 4), at(i + 1, k / 4), at(i + 1, (k + 1) / 4), at(i, (k + 1) / 4)], i % 2 ? '#7a4f4c' : '#b47d58');
+    }
+    yard.push(crown.build());
+    for (let i = 0; i < 9; i++) yard.push(place(paint(new THREE.SphereGeometry(0.05, 10, 8), C.gold), { at: [x + Math.sin(i * 0.698 + 0.35) * (r + 0.08), 3.44, z + Math.cos(i * 0.698 + 0.35) * (r + 0.08)] }));
+    // A drain pipe with its clamps.
+    const px = x + Math.sin(2.4) * (r + 0.13);
+    const pz = z + Math.cos(2.4) * (r + 0.13);
+    yard.push(bar([px, foot, pz], [px, 3.3, pz], 0.07, BRONZE, 1, 12));
+    for (const y of [1.1, 2.1, 3.1]) yard.push(place(paint(new THREE.CylinderGeometry(0.095, 0.095, 0.08, 14), '#7a5240'), { at: [px, y, pz] }));
+  };
+  column(FAR_END, 0.95, 0.31);
+  column(NEAR_END, 0.8, 0.07);
+
+  // ---- Pumps, two on each island ----
+  group.add(makePumps(env, glow, full, FORECOURT));
 
   // ---- Walls ----
   const H = WALL_TOP;
@@ -467,9 +491,9 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
   );
   // Big letters standing on the canopy.
   const gas = neonText('GAS', '700 "Barlow Condensed"', C.coral, 3.6, 1.4);
-  gas.position.set(-4.6, CANOPY.top + 1.35, CANOPY.front - 1.1);
+  gas.position.set(-5.4, CANOPY.top + 1.35, CANOPY.front - 1.1);
   const line = neonText('FUEL  ·  COLD DRINKS  ·  NEW OUTFITS', '600 "Barlow Condensed"', '#ffe3b8', 0.9, 1.05);
-  line.position.set(0.2, CANOPY.under + 0.56, CANOPY.front + 0.07);
+  line.position.set(-2.4, CANOPY.under + 0.56, CANOPY.front + 0.07);
   group.add(gas, line);
 
   // ---- The two rooms ----
@@ -520,7 +544,7 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
     f.addColorStop(1, 'rgb(0,0,0)');
     g.fillStyle = f;
     g.fillRect(0, 0, w, h);
-  }, { at: [0.3, 0.1, 5], turn: [-Math.PI / 2, 0, 0], scale: [14, 8.5, 1] }, 0.5);
+  }, { at: [-2.6, 0.1, 7], turn: [-Math.PI / 2, 0, 0], scale: [17.5, 10.5, 1] }, 0.5);
   Object.assign(pool.material, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   pool.renderOrder = 2;
   group.add(pool);
@@ -544,8 +568,9 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
       block(px, aFront + 0.55, 1.7, 1.1),
       block(12.55, -2.25, 0.5, 0.5),
       block(mx, PUMP_Z, 1.1, 1.1),
-      ...[-8.6, 9.2].map((x) => block(x, 6.1, 1.4, 1.4)),
-      ...ISLANDS.map((x) => block(x, PUMP_Z, 4.5, 1.5)),
+      block(NEAR_END.x, NEAR_END.z, 1.7, 1.7),
+      ...ISLANDS.map(({ x, z }) => block(x, z, ISLAND.long + 0.1, ISLAND.deep + 0.1)),
+      block(FAR_END.x, FAR_END.z, ROUND.long + 0.1, ROUND.deep + 0.1),
       ...shop.blocks.map((b) => shift(b, SHOP.x)),
       ...dressing.blocks.map((b) => shift(b, DRESSING.x)),
     ],
@@ -558,5 +583,5 @@ export function makeGasStation(solid: THREE.Material, glow: THREE.Material, room
     doors: doorways,
     tick: dressing.tick,
   };
-  return { ...building, seat: shift(dressing.seat, DRESSING.x), stage, view: shift(dressing.view, DRESSING.x) };
+  return { ...building, mirror: dressing.mirror, seat: shift(dressing.seat, DRESSING.x), stage, view: shift(dressing.view, DRESSING.x) };
 }
