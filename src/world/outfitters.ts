@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { makeFitting } from './fitting';
 import { garments } from './garments';
+import { makeHiFi } from './hifi';
+import { makeHighNoon } from './high-noon';
 import { labels } from './labels';
 import { C } from './palette';
-import { bakeRoom, block, frame, glassPane, panel, pendant, poster, type Block, type Lamp } from './room';
+import { bakeRoom, block, frame, glassPane, panel, pendant, type Block, type Lamp } from './room';
 import type { RoomSize } from './shop';
 import { Stock, stockMaterial, type Model } from './stock';
-import { bar, box, canvasTexture, merge, neonText, paint, place, rng } from './util';
+import { makeSurround } from './surround';
+import { makeWanted } from './wanted';
+import { bar, box, canvasTexture, merge, neonText, paint, place } from './util';
 
 const WOOD = '#8a4b33';
 const WOOD_DARK = '#5e2f27';
@@ -61,7 +66,6 @@ export function makeOutfitters({ w: W, d: D, floor: FLOOR, ceiling: CEILING, doo
   const group = new THREE.Group();
   const X = W / 2 - 0.16;
   const Z = D / 2 - 0.16;
-  const rand = rng(1888);
   const parts: THREE.BufferGeometry[] = [];
   const lamps: THREE.BufferGeometry[] = [];
   const light: Lamp[] = [];
@@ -107,50 +111,17 @@ export function makeOutfitters({ w: W, d: D, floor: FLOOR, ceiling: CEILING, doo
     parts.push(panel(TV.z - back, TV.h + 0.2, '#28335c', { at: [TV.x + s * (TV.w / 2 + 0.02), midY, (TV.z + back) / 2], turn: [0, (-s * Math.PI) / 2, 0] }));
     parts.push(panel(TV.w, TV.z - back, '#28335c', { at: [TV.x, midY + s * (TV.h / 2 + 0.02), (TV.z + back) / 2], turn: [(s * Math.PI) / 2, 0, 0] }));
   }
-  parts.push(place(frame(TV.w, TV.h, 0.2, 0.42, 0.2, '#f3e3c8', 0.05), { at: [TV.x, midY, TV.z] }));
   parts.push(place(frame(TV.w - 0.02, TV.h - 0.02, 0.05, 0.1, 0.2, '#6d5068', 0.02), { at: [TV.x, midY, TV.z + 0.25] }));
-  lamps.push(box(TV.w - 0.5, 0.025, 0.03, '#ffb765', { at: [TV.x, midY + TV.h / 2 + 0.1, TV.z + 0.28] }, 1.4));
-  // The ledge, and the cabinet under it with a speaker, buttons and dials.
+  lamps.push(box(TV.w - 0.5, 0.025, 0.03, '#ffb765', { at: [TV.x, midY + TV.h / 2 + 0.028, TV.z + 0.325] }, 1.4));
+  // The ledge, and Sunny's sound system: a console under it, and a tall speaker on either side.
   parts.push(place(paint(new RoundedBoxGeometry(TV.w + 0.9, 0.09, 0.62, 2, 0.03), '#b06a45'), { at: [TV.x, sill - 0.03, TV.z + 0.24] }));
-  parts.push(box(TV.w + 0.5, TV.sill - 0.08, 0.9, WOOD_DARK, { at: [TV.x, FLOOR + (TV.sill - 0.08) / 2, TV.z - 0.16] }));
-  for (let i = 0; i < 9; i++) parts.push(box(1.1, 0.025, 0.03, '#c99a63', { at: [TV.x, FLOOR + 0.16 + i * 0.075, TV.z + 0.3] }));
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      parts.push(place(paint(new THREE.CylinderGeometry(0.075, 0.085, 0.07, 18), '#f3e3c8'), { at: [TV.x + s * (0.85 + i * 0.28), FLOOR + 0.6, TV.z + 0.31], turn: [Math.PI / 2, 0, 0] }));
-      parts.push(box(0.016, 0.07, 0.02, WOOD_DARK, { at: [TV.x + s * (0.85 + i * 0.28), FLOOR + 0.62, TV.z + 0.35], turn: [0, 0, (i - 1) * 0.6] }));
-      lamps.push(box(0.15, 0.06, 0.03, [C.coral, C.gold, C.turquoise][i], { at: [TV.x + s * (0.85 + i * 0.28), FLOOR + 0.34, TV.z + 0.3] }, 1.1));
-    }
-  }
+  const sound = makeHiFi({ x: TV.x, z: TV.z + 0.33, floor: FLOOR, apart: 2.24, sill: TV.sill }, full);
+  parts.push(...sound.parts);
+  lamps.push(...sound.lamps);
+  light.push(...sound.light);
+  group.add(sound.group);
   // Two rabbit-ear aerials.
   for (const s of [-1, 1]) parts.push(bar([TV.x + s * 0.1, midY + TV.h / 2 + 0.2, TV.z - 0.1], [TV.x + s * 0.5, CEILING - 0.02, TV.z - 0.2], 0.012, '#d9dbe6'));
-  // Tape machine on one side, a wall of gauges on the other.
-  for (const s of [-1, 1]) {
-    const x = TV.x + s * 2.22;
-    parts.push(place(paint(new RoundedBoxGeometry(0.95, 2.35, 0.8, 2, 0.06), '#57415c'), { at: [x, FLOOR + 1.175, TV.z - 0.3] }));
-    parts.push(box(0.8, 2.1, 0.03, '#3a2a44', { at: [x, FLOOR + 1.2, TV.z + 0.1] }));
-    if (s < 0) {
-      for (const y of [1.78, 1.12]) {
-        parts.push(place(paint(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 28), '#1f1828'), { at: [x, FLOOR + y, TV.z + 0.13], turn: [Math.PI / 2, 0, 0] }));
-        parts.push(place(paint(new THREE.TorusGeometry(0.27, 0.02, 8, 28), C.gold), { at: [x, FLOOR + y, TV.z + 0.15] }));
-        for (let i = 0; i < 3; i++) parts.push(place(paint(new THREE.CircleGeometry(0.06, 14), '#f3e3c8'), { at: [x + Math.cos(i * 2.09 + 0.5) * 0.15, FLOOR + y + Math.sin(i * 2.09 + 0.5) * 0.15, TV.z + 0.16] }));
-      }
-      for (let i = 0; i < 4; i++) lamps.push(box(0.1, 0.05, 0.02, [C.gold, C.coral, C.gold, C.turquoise][i], { at: [x - 0.24 + i * 0.16, FLOOR + 0.5, TV.z + 0.125] }, 1.2));
-    } else {
-      for (let r = 0; r < 12; r++) {
-        let at = -0.32;
-        while (at < 0.28) {
-          const w = 0.04 + rand() * 0.14;
-          if (rand() > 0.25) lamps.push(box(Math.min(w, 0.32 - at), 0.03, 0.01, '#ffb44e', { at: [x + at + w / 2, FLOOR + 1.3 + r * 0.075, TV.z + 0.12] }, 0.5 + rand() * 0.7));
-          at += w + 0.04;
-        }
-      }
-      for (let k = 0; k < 2; k++) {
-        parts.push(place(paint(new THREE.CircleGeometry(0.16, 24), '#fff0d2'), { at: [x - 0.2 + k * 0.4, FLOOR + 0.92, TV.z + 0.125] }));
-        parts.push(place(paint(new THREE.TorusGeometry(0.165, 0.018, 6, 24), C.gold), { at: [x - 0.2 + k * 0.4, FLOOR + 0.92, TV.z + 0.13] }));
-        parts.push(box(0.012, 0.13, 0.01, '#a92c3c', { at: [x - 0.2 + k * 0.4, FLOOR + 0.95, TV.z + 0.135], turn: [0, 0, k ? -0.7 : 0.5] }));
-      }
-    }
-  }
   light.push({ at: [TV.x, midY + 0.2, TV.z - 0.4], color: '#ffb765', power: 0.5 }, { at: [TV.x, 2.5, TV.z + 1.1], color: '#ffdcae', power: 0.75 });
   const rings = [true, false].map((inner) => {
     const mat = new THREE.MeshBasicMaterial({ map: signal(inner), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -161,31 +132,11 @@ export function makeOutfitters({ w: W, d: D, floor: FLOOR, ceiling: CEILING, doo
   });
 
   // ---- Trying-on corner: a low stage with a mirror behind it ----
-  parts.push(place(paint(new THREE.CylinderGeometry(0.95, 1, STAGE.lift, 40), WOOD_DARK), { at: [STAGE.x, FLOOR + STAGE.lift / 2, STAGE.z] }));
-  parts.push(place(paint(new THREE.CircleGeometry(0.9, 40), '#c9935c'), { at: [STAGE.x, FLOOR + STAGE.lift + 0.004, STAGE.z], turn: [-Math.PI / 2, 0, 0] }));
-  parts.push(place(paint(new THREE.RingGeometry(0.5, 0.54, 40), C.cream), { at: [STAGE.x, FLOOR + STAGE.lift + 0.008, STAGE.z], turn: [-Math.PI / 2, 0, 0] }));
-  for (let i = 0; i < 22; i++) lamps.push(place(paint(new THREE.SphereGeometry(0.028, 8, 6), '#ffd79a', 1.6), { at: [STAGE.x + Math.cos((i / 22) * 6.283) * 0.99, FLOOR + 0.08, STAGE.z + Math.sin((i / 22) * 6.283) * 0.99] }));
-  const mirror = poster(1.6, 2.2, (g, w, h) => {
-    const f = g.createLinearGradient(0, 0, w, h);
-    f.addColorStop(0, '#8fa3c9');
-    f.addColorStop(0.45, '#d6c6d8');
-    f.addColorStop(0.55, '#f3d5bd');
-    f.addColorStop(1, '#8d7aa6');
-    g.fillStyle = f;
-    g.fillRect(0, 0, w, h);
-    g.globalAlpha = 0.25;
-    g.fillStyle = '#fff';
-    g.beginPath();
-    g.moveTo(w * 0.1, h);
-    g.lineTo(w * 0.55, 0);
-    g.lineTo(w * 0.8, 0);
-    g.lineTo(w * 0.35, h);
-    g.fill();
-  }, { at: [-X + 0.05, 1.62, STAGE.z], turn: [0, Math.PI / 2, 0] }, 0.62);
-  group.add(mirror);
-  parts.push(place(frame(1.58, 2.18, 0.1, 0.08, 0.12, '#c98a45', 0.02), { at: [-X + 0.06, 1.62, STAGE.z], turn: [0, Math.PI / 2, 0] }));
-  for (let i = 0; i < 8; i++) for (const s of [-1, 1]) lamps.push(place(paint(new THREE.SphereGeometry(0.035, 8, 6), '#ffe0ac', 1.7), { at: [-X + 0.14, 0.72 + i * 0.26, STAGE.z + s * 0.86] }));
-  light.push({ at: [-X + 0.9, 2.2, STAGE.z], color: '#ffe0b4', power: 0.7 }, { at: [STAGE.x, 0.6, STAGE.z + 0.3], color: '#ffc98a', power: 0.25 });
+  const bounds = { x: X, z: Z, y0: FLOOR, y1: CEILING };
+  const fitting = makeFitting({ wall: -X, x: STAGE.x, z: STAGE.z, floor: FLOOR, lift: STAGE.lift, high: 1.62 }, bounds, full);
+  lamps.push(...fitting.lamps);
+  light.push(...fitting.light);
+  group.add(fitting.group);
 
   // ---- Lamps over the room ----
   for (const [x, z] of [[-1.7, -1.6], [1.1, 1.1], [2.9, -0.6], [-0.6, 3.1]]) {
@@ -242,15 +193,15 @@ export function makeOutfitters({ w: W, d: D, floor: FLOOR, ceiling: CEILING, doo
   for (let i = 0; i < 6; i++) stock.add(i % 2 ? g.belt : g.shades, { at: [bx + (i % 2 ? 0.2 : -0.2), FLOOR + 0.752, bz - 0.5 + i * 0.2], turn: [0, WEST + 0.3, 0], color: ['#c8302e', '#8a4a2a', '#2b2230', '#3a2428', '#e9b04a', '#a8603a'][i], scale: 1.25 });
   ([[g.tote, '#f0b43a', -0.02, -0.46], [g.tote, '#f3e6d0', 0.06, -0.08], [g.satchel, '#a82038', -0.1, 0.24], [g.tote, '#2f8f8b', 0.08, 0.54]] as const).forEach(([model, color, x, z], i) => stock.add(model, { at: [bx + x, caseTop - 0.012, bz + z], turn: [0, WEST + [0.25, -0.2, 0.1, -0.35][i], 0], color, scale: 1.08 }));
 
-  // ---- Two dummies in full outfits, in front of a big picture ----
+  // ---- Two dummies in full outfits, beside a big advertisement ----
   const dx = X - 0.52;
-  parts.push(place(paint(new RoundedBoxGeometry(0.98, 0.12, 1.72, 2, 0.03), WOOD_DARK), { at: [dx, FLOOR + 0.06, 3.2] }), box(0.94, 0.012, 1.68, '#c9935c', { at: [dx, FLOOR + 0.124, 3.2] }));
-  stock.add(g.guest, { at: [dx - 0.04, FLOOR + 0.13, 2.96], turn: [0, WEST + 0.2, 0] });
-  stock.add(g.hat, { at: [dx - 0.055, FLOOR + 0.13 + 1.735, 2.96], turn: [0.1, WEST + 0.2, 0], color: '#d39a58', scale: 1.02 });
-  stock.add(g.dancer, { at: [dx - 0.04, FLOOR + 0.13, 3.62], turn: [0, WEST - 0.15, 0] });
-  stock.add(g.satchel, { at: [dx - 0.1, FLOOR + 0.13 + 0.53, 3.35], turn: [0, WEST - 0.15, 0], color: '#a8603a' });
+  parts.push(place(paint(new RoundedBoxGeometry(0.98, 0.12, 1.34, 2, 0.03), WOOD_DARK), { at: [dx, FLOOR + 0.06, 3.66] }), box(0.94, 0.012, 1.3, '#c9935c', { at: [dx, FLOOR + 0.124, 3.66] }));
+  stock.add(g.guest, { at: [dx - 0.04, FLOOR + 0.13, 3.38], turn: [0, WEST + 0.2, 0] });
+  stock.add(g.hat, { at: [dx - 0.055, FLOOR + 0.13 + 1.735, 3.38], turn: [0.1, WEST + 0.2, 0], color: '#d39a58', scale: 1.02 });
+  stock.add(g.dancer, { at: [dx - 0.04, FLOOR + 0.13, 3.98], turn: [0, WEST - 0.15, 0] });
+  stock.add(g.satchel, { at: [dx - 0.1, FLOOR + 0.13 + 0.53, 3.71], turn: [0, WEST - 0.15, 0], color: '#a8603a' });
   parts.push(box(0.04, 1.86, 1.34, WOOD_DARK, { at: [X - 0.02, 2.13, 2.5] }));
-  stock.card(1.2, 1.74, 'denimAd', { at: [X - 0.045, 2.13, 2.5], turn: [0, WEST, 0] }, 0.95);
+  group.add(makeHighNoon(1.2, { at: [X - 0.045, 2.13, 2.5], turn: [0, WEST, 0] }, full));
 
   // ---- Cubbyholes of folded clothes in the back corner ----
   const cubby = { x: -3.02, z: -Z + 0.21, w: 2.1, rows: 3, cols: 5 };
@@ -277,34 +228,18 @@ export function makeOutfitters({ w: W, d: D, floor: FLOOR, ceiling: CEILING, doo
   parts.push(place(paint(new THREE.CylinderGeometry(0.2, 0.15, 0.3, 16), '#c8643e'), { at: [cx, FLOOR + 0.15, cz] }), place(paint(new THREE.CapsuleGeometry(0.1, 0.55, 4, 12), '#4d8a5b'), { at: [cx, FLOOR + 0.66, cz] }));
   for (const s of [-1, 1]) parts.push(place(paint(new THREE.CapsuleGeometry(0.055, 0.2, 4, 10), '#4d8a5b'), { at: [cx, FLOOR + 0.78 + s * 0.06, cz + s * 0.21] }), bar([cx, FLOOR + 0.64 + s * 0.06, cz], [cx, FLOOR + 0.66 + s * 0.06, cz + s * 0.21], 0.05, '#4d8a5b', 1, 8));
 
-  group.add(new THREE.Mesh(bakeRoom(parts, light, '#5d4756', { x: X, z: Z, y0: FLOOR, y1: CEILING }), room), new THREE.Mesh(merge(lamps), glow), stock.done(stockMaterial(sheet)));
+  // The television's leather surround waits until every lamp is known.
+  const surround = makeSurround([TV.x, midY, TV.z], TV.w, TV.h, light, '#5d4756', bounds, full);
+  parts.push(...surround.studs);
+  group.add(surround.mesh, fitting.lay(bakeRoom([fitting.wood], light, '#5d4756', bounds)));
+  group.add(new THREE.Mesh(bakeRoom(parts, light, '#5d4756', bounds), room), new THREE.Mesh(merge(lamps), glow), stock.done(stockMaterial(sheet)));
 
   // ---- Signs ----
   const name = neonText('Sunny’s', '"Oleo Script"', C.gold, 0.74, 1.2);
   name.position.set(-2.85, 2.82, -Z + 0.05);
   group.add(
     name,
-    poster(0.9, 1.25, (g, w, h) => {
-      g.fillStyle = '#ecd2a0';
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = '#7a4a2c';
-      g.lineWidth = 6;
-      g.strokeRect(12, 12, w - 24, h - 24);
-      g.fillStyle = '#4a2a20';
-      g.textAlign = 'center';
-      g.font = '700 50px "Barlow Condensed"';
-      g.fillText('WANTED', w / 2, 66);
-      g.font = '600 20px "Barlow Condensed"';
-      g.fillText('FOR TALKING IN THE MOVIE', w / 2, 92);
-      g.beginPath();
-      g.arc(w / 2, 158, 30, 0, 7);
-      g.fill();
-      g.fillRect(w / 2 - 56, 128, 112, 9);
-      g.fillRect(w / 2 - 27, 104, 54, 28);
-      g.fillRect(w / 2 - 44, 192, 88, 22);
-      g.font = '700 27px "Barlow Condensed"';
-      g.fillText('ONE BUCKET REWARD', w / 2, h - 30);
-    }, { at: [-2.85, 1.86, -Z + 0.02] }, 0.9),
+    makeWanted({ at: [-2.85, 1.92, -Z + 0.02] }),
   );
 
   return {
@@ -315,7 +250,7 @@ export function makeOutfitters({ w: W, d: D, floor: FLOOR, ceiling: CEILING, doo
       block(1.75, Z - 0.42, 1.5, 0.5),
       block(cx, cz, 0.45, 0.5),
       block(bx, bz, 1, 1.5),
-      block(dx, 3.2, 1, 1.74),
+      block(dx, 3.66, 1, 1.36),
       block(cubby.x, cubby.z, cubby.w, 0.44),
     ] as Block[],
     /** Where Sunny sits: the top of the ledge. */
@@ -323,8 +258,11 @@ export function makeOutfitters({ w: W, d: D, floor: FLOOR, ceiling: CEILING, doo
     stage: { x: STAGE.x, y: FLOOR + STAGE.lift, z: STAGE.z },
     /** Where the camera stands while someone tries things on. */
     view: { x: 1.15, y: 1.55, z: STAGE.z + 0.35 },
+    /** The mirror: its picture for far away, and what it shows from close by. */
+    mirror: fitting,
     /** Turns the rings behind Sunny. */
     tick(time: number) {
+      sound.tick(time);
       rings.forEach((m, i) => {
         m.rotation.z = time * (i ? -0.1 : 0.16);
         m.updateMatrix();

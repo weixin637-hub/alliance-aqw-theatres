@@ -3,8 +3,9 @@ import { MAX_PEOPLE } from '../../shared/protocol.ts';
 import { Figures } from './figures';
 import { choiceOf, dress, type Look } from './looks';
 
-/** Moves for people who stay in one place. */
-export type Still = 'idle' | 'sit' | 'chat';
+/** Moves for people who stay in one place. Two of them are greetings, made once: `chat` from a seat, `hello` standing. `work` is a cook's own job. */
+export type Still = 'idle' | 'sit' | 'chat' | 'hello' | 'work';
+const AFTER: Partial<Record<Still, Still>> = { chat: 'sit', hello: 'idle' };
 
 interface Body {
   look: Look;
@@ -53,7 +54,7 @@ export class Crowd {
   constructor(private readonly floorAt: (x: number, z: number) => number, private readonly indoors: (x: number, z: number) => boolean, full: boolean) {
     this.figures = new Figures(full);
     this.levels = full ? FULL_LEVELS : LIGHT_LEVELS;
-    this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0d0716', transparent: true, opacity: 0.42, depthWrite: false }), MAX_PEOPLE);
+    this.shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#0d0716', transparent: true, opacity: 0.42, depthWrite: false }), MAX_PEOPLE + 7);
     this.shade.frustumCulled = false;
     this.shade.renderOrder = 2;
     this.shade.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -96,15 +97,19 @@ export class Crowd {
     const b = this.bodies.get(n);
     if (b) {
       // A hello starts at its beginning, and is always finished.
-      const greeting = b.still === 'chat';
-      if (still === 'chat' && !greeting) b.rest = 0;
-      return void Object.assign(b, { look: this.fetch(look), still: greeting ? 'chat' : still, yaw });
+      const greeting = b.still && AFTER[b.still];
+      if (AFTER[still] && !greeting) b.rest = 0;
+      return void Object.assign(b, { look: this.fetch(look), still: greeting ? b.still : still, yaw });
     }
     this.bodies.set(n, { look: this.fetch(look), seed: 0, still, at: at.clone(), yaw, speed: 0, rest: 0, walk: 0, stride: 0, jogging: false, running: false, level: 0, path: [], own: false });
   }
   turn(n: number, yaw: number) {
     const b = this.bodies.get(n);
     if (b) b.yaw = yaw;
+  }
+  /** How far someone is into the move they make in place, from 0 to 1. */
+  phase(n: number) {
+    return this.bodies.get(n)?.rest ?? 0;
   }
   remove(n: number) {
     this.bodies.delete(n);
@@ -138,7 +143,7 @@ export class Crowd {
     for (const [n, b] of this.bodies) {
       if (!b.own && !b.still) this.follow(b, now - REPLAY_MS, dt);
       if ((b.own && this.hideOwn) || this.hidden.has(n)) continue;
-      if (this.pose(b, dt, eye) && (!b.still || b.still === 'idle')) this.shade.setMatrixAt(shades++, local.compose(spot.set(b.at.x, b.at.y + 0.025, b.at.z), quat.identity(), size.setScalar(b.look.wide)));
+      if (this.pose(b, dt, eye) && (!b.still || b.still === 'idle' || b.still === 'hello' || b.still === 'work')) this.shade.setMatrixAt(shades++, local.compose(spot.set(b.at.x, b.at.y + 0.025, b.at.z), quat.identity(), size.setScalar(b.look.wide)));
     }
     this.figures.finish();
     this.shade.count = shades;
@@ -175,8 +180,8 @@ export class Crowd {
     const go = (b.running && rig.moves.run) || rig.moves[b.jogging ? 'jog' : 'walk'];
     const rest = (b.still && rig.moves[b.still]) || rig.moves.idle;
     b.rest += dt / rest.seconds;
-    // After one hello the hands stay on the lap, until the next visit.
-    if (b.rest >= 1 && b.still === 'chat') b.still = 'sit';
+    // After one hello the hands stay down, until the next visit.
+    if (b.rest >= 1 && b.still) b.still = AFTER[b.still] ?? b.still;
     b.rest %= 1;
     b.walk = (b.walk + Math.min(b.speed / ((go.stride ?? 1) * look.size), FASTEST / go.seconds) * dt) % 1;
     let a: number, next: number, mix: number;

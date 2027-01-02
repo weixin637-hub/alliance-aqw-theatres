@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
-import { noonOutfit } from './extras.mjs';
+import { roll, work } from './cook.mjs';
+import { flipper, noonOutfit, roller, scoopOutfit, stirrer, washer } from './extras.mjs';
 import { fold, intoSeat } from './fold.mjs';
 import { greet } from './greet.mjs';
 import { lock, readOrMakeKey, unlock } from './lock.mjs';
@@ -30,13 +31,15 @@ const SHRINK = { tidebreaker: 0.78, hellwarden: 0.88 };
 const two = (names) => ['m', 'f'].flatMap((g) => names.map((n) => `${g}_${n}`));
 const beast = (n, t = n) => ({ locked: true, rigs: [n], parts: [`${n}_body`], pics: new RegExp(`^${t}(_n|[123](_[oe])?)$`) });
 const mech = (n) => ({ rigs: [n], parts: [`${n}_body`], pics: new RegExp(`^${n}[1-5]$`) });
+/** One that also works in the snack bar's kitchen, in a hat and an apron of ours. */
+const cook = (want) => ({ ...want, parts: [...want.parts, `${want.rigs[0]}_cook`], pics: new RegExp(`${want.pics.source}|^noon$`) });
 const PACKS = {
-  people: { rigs: ['m', 'f'], parts: [...two(['head', 'eyes', 'brows', 'hair', 'peasant', 'ranger', 'hood']), 'm_arms', 'f_noon'], pics: /^([mf]_(skin.*|hair)|eye|noon|(peasant|ranger).*)$/ },
+  people: { rigs: ['m', 'f'], parts: [...two(['head', 'eyes', 'brows', 'hair', 'peasant', 'ranger', 'hood']), 'm_arms', 'f_noon', 'm_scoop', 'f_cook'], pics: /^([mf]_(skin.*|hair)|eye|noon|(peasant|ranger).*)$/ },
   elf: { locked: true, rigs: [], parts: [...two(['elf_head', 'elf_eyes', 'elf_hair']), 'm_elf_arms'], pics: /^([mf]_elf\d|eye_elf|wild_hair)$/ },
   orc: { locked: true, rigs: [], parts: [...two(['orc_head', 'orc_eyes', 'orc_hair']), 'm_orc_arms'], pics: /^([mf]_orc\d|eye_orc|wild_hair)$/ },
-  imp: beast('imp'), puglin: beast('puglin'), lycan: beast('lycan'), hellwarden: beast('hellwarden'), tidebreaker: beast('tidebreaker'),
+  imp: cook(beast('imp')), puglin: cook(beast('puglin')), lycan: beast('lycan'), hellwarden: beast('hellwarden'), tidebreaker: beast('tidebreaker'),
   skeleton: { locked: true, rigs: ['skeleton_a', 'skeleton_b'], parts: ['skeleton_a_body', 'skeleton_b_body'], pics: /^skeleton(_n|[123](_[oe])?)$/ },
-  george: mech('george'), leela: mech('leela'), mike: mech('mike'), stan: mech('stan'),
+  george: mech('george'), leela: mech('leela'), mike: cook(mech('mike')), stan: mech('stan'),
 };
 
 // ---- Skeletons and movement ----
@@ -136,6 +139,11 @@ function bakeRig(name, bodyPart, out) {
   const moves = Object.fromEntries(['idle', 'walk', 'jog', 'run', 'sit'].map((m) => [m, frames(name, me, m)]).filter(([, v]) => v));
   // Sunny, who has this body, says hello to people who come close.
   if (name === 'f') moves.chat = greet(me, moves.sit, FPS);
+  // The ice cream man has this one, and waves standing up.
+  if (name === 'm') moves.hello = greet(me, moves.idle, FPS);
+  // Cooking, for those who work in the kitchen.
+  const job = { f: 'stir', imp: 'flip', puglin: 'wash' }[name];
+  if (job) moves.work = work(me, moves.idle, FPS, job);
   // Height and floor level of the standing pose.
   const p = read(parts[bodyPart].p), j = read(parts[bodyPart].j), w = read(parts[bodyPart].w);
   /** Calls back with every corner of the body in one pose, and the bone that moves it most. */
@@ -167,6 +175,7 @@ function bakeRig(name, bodyPart, out) {
     seated = intoSeat((each) => corners(poses[0], (c, bone) => each(c.applyMatrix4(fit), bone)));
     moves.sit = { ...moves.idle, poses };
   }
+  if (name === 'mike') moves.work = roll(me, moves.idle, FPS, fit, corners);
   // Mechs are stored at their own huge size, so bring the shape down and let the bones bring it back.
   const shape = TALL[name] ? 0.25 : 1;
   const numbers = [];
@@ -221,7 +230,44 @@ function bakePart(name, shape, out) {
 }
 
 // ---- Our own clothes ----
-parts.f_noon = Object.fromEntries(Object.entries(noonOutfit(build(rigs.f).names)).map(([k, v]) => [k, [v]]));
+const ours = (shape) => Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, [v]]));
+/** How far forward a body reaches at a spot, seen from the front. Cloth hangs straight over gaps and hollows. */
+function frontOf(name, me) {
+  const p = read(parts[name].p), all = read(parts[name].i);
+  // A head that hangs forward is no place for an apron, nor are arms.
+  const j = read(parts[name].j), w = read(parts[name].w);
+  const trunk = (i) => { let m = 0; for (let k = 1; k < 4; k++) if (w[i * 4 + k] > w[i * 4 + m]) m = k; return !me || /pelvis|spine|thigh|clavicle|Tail/.test(me.names[j[i * 4 + m]]); };
+  const index = [];
+  for (let i = 0; i < all.length; i += 3) if (trunk(all[i])) index.push(all[i], all[i + 1], all[i + 2]);
+  const at = (x, y) => {
+    let best = -Infinity;
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => index[i + k] * 3);
+      const [ax, ay, bx, by, cx, cy] = [p[a], p[a + 1], p[b], p[b + 1], p[c], p[c + 1]];
+      if (x < Math.min(ax, bx, cx) || x > Math.max(ax, bx, cx) || y < Math.min(ay, by, cy) || y > Math.max(ay, by, cy)) continue;
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(d) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d;
+      const v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+      if (u >= 0 && v >= 0 && u + v <= 1) best = Math.max(best, u * p[a + 2] + v * p[b + 2] + (1 - u - v) * p[c + 2]);
+    }
+    return best;
+  };
+  const front = (x, y, tries = 0) => {
+    const near = [];
+    for (const dx of [-0.045, -0.02, 0, 0.02, 0.045]) for (const dy of [-0.03, 0, 0.03]) near.push(at(x + dx, y + dy) - (Math.abs(dx) + Math.abs(dy)) * 0.25);
+    const z = Math.max(...near);
+    // Beside a narrow body, or between two legs, it hangs as it does a little further in and up.
+    return Number.isFinite(z) || tries > 30 ? z : front(x * 0.85, y + 0.012, tries + 1);
+  };
+  return (x, y) => front(x, y);
+}
+parts.f_noon = ours(noonOutfit(build(rigs.f).names));
+for (const [rig, body, make] of [['f', 'f_peasant', stirrer], ['imp', 'imp_body', flipper], ['puglin', 'puglin_body', washer], ['mike', 'mike_body', roller]]) {
+  const me = build(rigs[rig]);
+  parts[`${rig}_cook`] = ours(make(me, frontOf(body, me)));
+}
+parts.m_scoop = ours(scoopOutfit(build(rigs.m).names, frontOf('m_peasant'), frontOf('m_head')));
 
 // ---- One file per kind of character ----
 fs.mkdirSync('avatars/open', { recursive: true });

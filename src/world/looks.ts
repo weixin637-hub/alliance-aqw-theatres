@@ -108,3 +108,23 @@ export function sunny(): Look {
   const pieces = look.pieces.map((p) => (p.part === 'f_peasant' ? { ...p, tint: '#ffd9c2', light: 2.6 } : p));
   return { ...look, pieces: [...pieces, { pack: 'people', part: 'f_noon', pic: 'noon', rough: 0.6, double: true, light: 1.3 }], size: 1 };
 }
+
+/** The ice cream man: our own spectacles, paper hat, bow tie and apron over plain clothes. */
+export function scoops(): Look {
+  const look = person({ kind: 'human', build: 'm', skin: 1, outfit: 'peasant', color: 1, hood: false, hair: 5 });
+  return { ...look, pieces: [...look.pieces, { pack: 'people', part: 'm_scoop', pic: 'noon', rough: 0.55, double: true, light: 1.3 }], size: 1 };
+}
+
+/**
+ * Who does what in the kitchen: an elf stirs the soup, an imp flips the burgers, a puglin washes up and a
+ * mech rolls the dough, all in hats and aprons of ours. Kinds whose files aren't part of this
+ * copy of the site stay away, except that a human takes the elf's place.
+ */
+export function cookFor(job: 'stir' | 'flip' | 'wash' | 'roll'): Look | undefined {
+  const extra = (pack: string, rig: string): Piece => ({ pack, part: `${rig}_cook`, pic: 'noon', rough: 0.6, double: true, light: 1.25 });
+  const worker = (look: Omit<Look, 'size'>): Look => ({ ...look, pieces: [...look.pieces, extra(look.pack, look.rig)], size: 1 });
+  if (job === 'stir') return worker(person({ kind: available('elf') ? 'elf' : 'human', build: 'f', skin: 2, outfit: 'peasant', color: 3, hood: false, hair: 4 }));
+  if (job === 'roll') return worker(mech('mike', 2));
+  const kind = job === 'flip' ? 'imp' : 'puglin';
+  return available(kind) ? worker(beast(kind, 1)) : undefined;
+}

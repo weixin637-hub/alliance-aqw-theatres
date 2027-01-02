@@ -317,7 +317,7 @@ export function makePlants(full: boolean, keepClear: (x: number, z: number) => b
     scatter(saguaro(3, full), mat, [spot(-17, -35.5, 0.95), spot(24, -30, 1.05), spot(-30, -21, 1.1), ...ring(8 * many, 50, 95, [0.7, 1.2])], true),
     scatter(saguaro(12, full), mat, [spot(-31, -29, 0.8), spot(18, -34.5, 0.72), spot(43, -2, 1.15), ...ring(8 * many, 50, 100, [0.7, 1.2])], true),
     scatter(joshua(5, full ? 90 : 46), mat, [spot(-38, -23, 1.15), spot(36, -36, 1.2), spot(-46, 31, 1.2), ...ring(6 * many, 52, 90, [0.8, 1.35])], true),
-    scatter(barrelCluster(2, full), mat, [spot(-20, -30, 1.3), spot(22.5, -31, 1.2), spot(-22.5, -15, 1.1), spot(25, -25.5, 1), spot(14, 31, 1.1), ...ring(8 * many, 44, 70, [0.8, 1.3])], false),
+    scatter(barrelCluster(2, full), mat, [spot(-20, -30, 1.3), spot(22.5, -31, 1.2), spot(-22.5, -15, 1.1), spot(25, -25.5, 1), spot(21, 34.5, 1.1), ...ring(8 * many, 44, 70, [0.8, 1.3])], false),
   );
   const planter: Spot[] = Array.from({ length: 19 }, (_, i) => ({ x: -14 + i * 1.55, z: -36.8, s: 1 + rand() * 0.5, turn: rand() * 6, sink: -0.9 }));
   group.add(scatter(agave(4), mat, [...planter, ...ring(Math.round(46 * many), 34, 80, [0.8, 1.7])], false));

@@ -202,7 +202,6 @@ function catalog(q: number) {
   };
   const cupcake = () => m().put(new THREE.CylinderGeometry(0.032, 0.024, 0.034, fine ? 20 : 10), { color: '#b8324a', top: '#f0e0d0', gloss: 0.1 }, [0, 0.017, 0]).lathe([[0.034, 0.033], [0.036, 0.042], [0.029, 0.049], [0.031, 0.055], [0.021, 0.063], [0.021, 0.068], [0.008, 0.077], [0.0005, 0.084]], 14, { dye: true, cell: 'sprinkles', gloss: 0.35 }).put(new THREE.SphereGeometry(0.0085, 6, 4), { color: '#d81e2e', gloss: 1 }, [0, 0.087, 0]);
   const pretzel = () => m().rod([[-0.012, -0.045, 0.003], [0.03, 0.005, 0.006], [0.048, 0.036, 0], [0.02, 0.05, 0], [0, 0.018, 0.002], [-0.02, 0.05, 0], [-0.048, 0.036, 0], [-0.03, 0.005, -0.004], [0.012, -0.045, -0.004]], 0.0085, { color: '#8a4a1e', top: '#c07a3a', gloss: 0.5 }, 7, 40);
-  const cone = () => m().put(new THREE.ConeGeometry(0.026, 0.085, fine ? 12 : 7), { color: '#c8843a', top: '#e9b46a' }, [0, 0.0425, 0], [Math.PI, 0, 0]).lathe([[0.027, 0.083], [0.035, 0.094], [0.029, 0.106], [0.03, 0.112], [0.02, 0.124], [0.019, 0.129], [0.0005, 0.148]], 14, { dye: true, gloss: 0.4 });
 
   /** A plastic produce crate, open at the top. */
   const crate = (w = 0.56, h = 0.15, d = 0.4) => {
@@ -221,7 +220,7 @@ function catalog(q: number) {
     cereal: carton(0.19, 0.28, 0.07), box: carton(0.13, 0.055, 0.09), bag: bag(0.175, 0.24, 0.095), pouch: bag(0.13, 0.15, 0.06),
     bottle: bottle(0.235, 0.0335, 0.0125), big: bottle(0.31, 0.05, 0.016), can: can(), tin: tin(), jar: jar(0.04, 0.115, '#d8302f'), jug: jug(), flask: flask(), milk: milk(), tray: tray(), sweets: sweets(),
     apple: apple(), orange: orange(), lemon: lemon(), tomato: tomato(), potato: potato(), pepper: pepper(), bananas: bananas(), melon: melon(), pineapple: pineapple(), grapes: grapes(), lettuce: lettuce(), carrots: carrots(), cucumber: cucumber(), corn: corn(),
-    donut: donut(), burger: burger(), hotdog: hotdog(), sausage: sausage(), pop: pop(), bucket: bucket(1), tub: bucket(0.72), soda: soda(), cups: cups(7), stack: cups(5, 'bucket'), fries: fries(), cupcake: cupcake(), pretzel: pretzel(), cone: cone(),
+    donut: donut(), burger: burger(), hotdog: hotdog(), sausage: sausage(), pop: pop(), bucket: bucket(1), tub: bucket(0.72), soda: soda(), cups: cups(7), stack: cups(5, 'bucket'), fries: fries(), cupcake: cupcake(), pretzel: pretzel(),
     crate: crate(),
   };
 }

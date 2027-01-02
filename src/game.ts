@@ -15,7 +15,7 @@ import { movieControls } from './ui/share.ts';
 import { Tags } from './ui/tags.ts';
 import { Watch } from './ui/watch.ts';
 import { Crowd } from './world/crowd';
-import { choiceOf, dress, sunny } from './world/looks';
+import { choiceOf, cookFor, dress, scoops, sunny } from './world/looks';
 import { Pacer, Picture } from './world/picture';
 import { buildWorld, type Detail } from './world/world';
 
@@ -23,8 +23,8 @@ import { buildWorld, type Detail } from './world/world';
 const VIEWS: View[] = [
   { name: 'Arrive', from: [3, 2.1, 27], to: [9.5, 7, -30] },
   { name: 'Front row', from: [-5.5, 1.7, -9], to: [-1, 12.5, -40] },
-  { name: 'Snack bar', from: [5, 2, 9], to: [22.5, 4.6, 16] },
-  { name: 'Gas station', from: [6.5, 2.2, -2.5], to: [27, 5.2, -7.4] },
+  { name: 'Snack bar', from: [5, 2, 9], to: [22.5, 6.2, 16] },
+  { name: 'Gas station', from: [6.5, 2.2, -2.5], to: [31, 5.2, -8.3] },
   { name: 'Above', from: [-34, 15, 34], to: [11, 4.5, -15] },
 ];
 const TEST_SECONDS = 20;
@@ -38,6 +38,13 @@ const ENDED: Record<number, string> = {
 
 /** Numbers for figures that aren't people in the room. */
 const SUNNY = 900;
+const SCOOPS = 902;
+/** The cooks have this number and the ones after it. */
+const COOKS = 910;
+/** Meters from the kitchen within which its cooks are fetched and drawn. */
+const KITCHEN_NEAR = 26;
+/** What the ice cream man says, one line after another. */
+const SCOOP_LINES = ['Two scoops or three? Trick question. Three.', 'These glasses? They’re for spotting brain freeze early.', 'The freezer opens soon. For now, smiles are free!', 'I drove across a whole desert. Only lost one sundae.', 'Sprinkles are a vegetable. Ask anyone. Ask me.'];
 const STAGE = 901;
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -188,6 +195,25 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   const forward = turn - Math.PI;
   crowd.stand(SUNNY, sunny(), seat, forward, 'sit');
   tags.add({ n: SUNNY, name: 'Sunny', pic: '', tag: 'Outfitter', role: 'member', seed: 0, x: 0, z: 0, r: 0 }, false);
+  // ---- The ice cream man ----
+  const { at: vanSpot, yaw: vanYaw, front: vanFront } = world.vendor;
+  crowd.stand(SCOOPS, scoops(), vanSpot, vanYaw, 'idle');
+  tags.add({ n: SCOOPS, name: 'Mr. Scoops', pic: '', tag: 'Ice cream', role: 'member', seed: 0, x: 0, z: 0, r: 0 }, false);
+  let line = 0;
+  // ---- The cooks, who only come to work when somebody is near enough to see them ----
+  const cooks = world.cooks.map((c, i) => ({ ...c, n: COOKS + i, look: cookFor(c.job) }));
+  const shift = new Map(cooks.map((c) => [c.job, c.n]));
+  function runKitchen(eye: THREE.Vector3) {
+    const far = eye.distanceTo(cooks[0].at);
+    for (const c of cooks) {
+      if (!c.look) continue;
+      const here = crowd.bodies.has(c.n);
+      if (!here && far < KITCHEN_NEAR) crowd.stand(c.n, c.look, c.at, c.yaw, 'work');
+      else if (here && far > KITCHEN_NEAR + 4) crowd.remove(c.n);
+    }
+    if (far < KITCHEN_NEAR + 4) world.cook((job) => crowd.phase(shift.get(job)!));
+  }
+  const talkToScoops = { label: 'Talk to Mr. Scoops', act: () => tags.speak(SCOOPS, -3, SCOOP_LINES[line++ % SCOOP_LINES.length]) };
   /** Buttons for whatever is within reach. On a computer E does the first one, and 1, 2, 3 and 4 pick any. */
   interface Deed { label: string; act: () => void }
   let reach: Deed[] = [];
@@ -314,6 +340,8 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
 
   /** Sunny chats to whoever comes close. */
   let sunnyNear = false;
+  let vanNear = false;
+  let vanGreeted = -Infinity;
   function lookAround(now: number) {
     const near = !dressing && !test && controls.body.y > 0.1 && controls.body.distanceTo(seat) < 3.6;
     if (near !== sunnyNear) {
@@ -324,10 +352,21 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
         tags.speak(SUNNY, -1, 'Howdy, partner! Fancy a new look?');
       }
     }
+    // So does the ice cream man, who waves from his van.
+    const atVan = !dressing && !test && Math.hypot(controls.body.x - vanFront.x, controls.body.z - vanFront.z) < 2.6;
+    if (atVan !== vanNear) {
+      vanNear = atVan;
+      if (atVan && now - vanGreeted > 30_000) {
+        vanGreeted = now;
+        crowd.stand(SCOOPS, scoops(), vanSpot, vanYaw, 'hello');
+        tags.speak(SCOOPS, -3, 'Hey there! Cone or cup?');
+      }
+    }
     if (!dressing) {
       const sitting = people.get(self)?.sit;
       if (sitting !== undefined) offer(places[sitting].kind === 'in' ? getOut : places[sitting].kind === 'stool' ? standUp : getDown);
       else if (near) offer(talkToSunny);
+      else if (atVan) offer(talkToScoops);
       else offer(...seatsNearby());
     }
     if (dressing) crowd.turn(STAGE, forward + Math.PI / 2 + (calm ? 0.35 : Math.sin(now * 0.0006) * 0.75));
@@ -584,6 +623,8 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
   let turnedAway: ReturnType<typeof world.doors>;
   let sharpnessChanged = false;
   let fps = 0;
+  /** True while somebody looks into Sunny's mirror from close by. */
+  let mirrored = false;
   renderer.setAnimationLoop((now) => {
     if (!pacer.ready(now)) return;
     const rawMs = now - last;
@@ -614,6 +655,7 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     crowd.hideOwn = controls.firstPerson;
     crowd.placeOwn(self, controls.body, controls.yaw, controls.touring ? 0 : controls.pace);
     crowd.update(now, dt, camera.position);
+    runKitchen(camera.position);
     const refused = world.doors(controls.body, dt);
     if (refused !== turnedAway && refused) say(REFUSED[refused]);
     turnedAway = refused;
@@ -623,6 +665,22 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
     // Nothing of the world shows behind the full picture, so let the graphics card rest.
     if (watch.covered) return;
     world.near(camera.position, dt);
+    camera.updateMatrixWorld();
+    const before = mirrored;
+    mirrored = world.mirror.near(camera) > 0;
+    if (mirrored && (!before || frames % world.mirror.every === 0)) {
+      // Visitors see themselves in it, even while they look through their own eyes.
+      const alone = crowd.hideOwn;
+      if (alone) {
+        crowd.hideOwn = false;
+        crowd.update(now, 0, camera.position);
+      }
+      world.drawMirror(camera);
+      if (alone) {
+        crowd.hideOwn = true;
+        crowd.update(now, 0, camera.position);
+      }
+    }
     if (picture) picture.render();
     else renderer.render(world.scene, camera);
     pacer.sent(now);
@@ -634,7 +692,9 @@ async function openWorld(me: Me, room: Link, pointer: 'touch' | 'mouse') {
       const steady = now - since < 2000; // ignore time spent in a background tab
       frames = 0;
       since = now;
-      slowChecks = steady && fps < 45 ? slowChecks + 1 : 0;
+      // When it is the mirror that costs too much, only the mirror gets simpler.
+      const eased = steady && fps < 50 && mirrored && world.mirror.ease();
+      slowChecks = steady && fps < 45 && !eased ? slowChecks + 1 : 0;
       if (slowChecks >= 2) {
         slowChecks = 0;
         if (ratio > Math.max(0.8, sharpest * 0.5)) {

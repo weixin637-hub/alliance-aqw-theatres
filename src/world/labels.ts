@@ -391,6 +391,47 @@ function everything(): [name: string, w: number, h: number, draw: Draw][] {
   out.push(['cup', 256, 150, (g, w, h) => { fade(g, w, h, ['#2f9a9a', '#3fc0b4']); g.fillStyle = '#ff8a5a'; g.beginPath(); g.moveTo(0, h * 0.7); for (let x = 0; x <= w; x += 8) g.lineTo(x, h * 0.72 + Math.sin(x / 20.4) * 9); g.lineTo(w, h); g.lineTo(0, h); g.fill(); for (const x of [w / 2, 0, w]) { disc(g, x, h * 0.4, 32, '#fff3dc'); star(g, x, h * 0.4, 23, '#ff6a5c', 5, 0.48); } }]);
   out.push(['popcorn', 128, 128, (g, w, h) => { fade(g, w, h, ['#e9c060', '#e9c060']); const rand = rng(12); for (let i = 0; i < 260; i++) { const [x, y] = [rand() * w, rand() * h]; disc(g, x, y, 6, i % 4 ? '#fff6da' : '#ffe39a'); disc(g, x + 4, y + 2, 4, '#fffdf0'); disc(g, x + 1, y + 4, 2, '#e0a84a'); } }]);
 
+  // ---- Ice cream: creamy and full of small holes; the others have chips or crumbs of fruit in it ----
+  const creamy = (name: string, more?: Draw) => out.push([name, 170, 170, (g, w, h) => {
+    fade(g, w, h, ['#ffffff', '#ffffff']);
+    const rand = rng(name.length * 31);
+    g.lineCap = 'round';
+    for (let i = 0; i < 130; i++) {
+      // Streaks where the spoon dragged.
+      const [x, y, l] = [rand() * w, rand() * h, 8 + rand() * 34];
+      g.strokeStyle = i % 2 ? `rgba(110,60,50,${0.04 + rand() * 0.1})` : `rgba(255,255,255,${0.2 + rand() * 0.4})`;
+      g.lineWidth = 0.8 + rand() * 2.4;
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l * 0.5, y - 5 + rand() * 8, x + l, y + rand() * 5); g.stroke();
+    }
+    for (let i = 0; i < 420; i++) { const [x, y, r] = [rand() * w, rand() * h, 0.5 + rand() * 1.5]; disc(g, x, y, r, `rgba(96,48,44,${0.1 + rand() * 0.2})`); disc(g, x + 0.5, y + 0.9, r * 0.7, 'rgba(255,255,255,.35)'); }
+    more?.(g, w, h);
+  }]);
+  creamy('cream');
+  creamy('chips', (g, w, h) => { const rand = rng(77); for (let i = 0; i < 58; i++) { g.save(); g.translate(rand() * w, rand() * h); g.rotate(rand() * 6); g.fillStyle = '#2c1510'; g.beginPath(); g.moveTo(-3.6, -1.6); g.lineTo(3, -2.4); g.lineTo(4, 1.5); g.lineTo(-2.5, 2.4); g.fill(); g.fillStyle = 'rgba(255,220,190,.35)'; g.fillRect(-2.5, -1.6, 4.5, 0.8); g.restore(); } });
+  creamy('crumbs', (g, w, h) => { const rand = rng(78); for (let i = 0; i < 80; i++) { g.fillStyle = `rgba(150,16,60,${0.25 + rand() * 0.5})`; g.beginPath(); g.ellipse(rand() * w, rand() * h, 1 + rand() * 3, 0.8 + rand() * 1.8, rand() * 3, 0, 7); g.fill(); } });
+  // Dough: soft and pale, with flour pressed into it.
+  out.push(['dough', 200, 160, (g, w, h) => {
+    fade(g, w, h, ['#ffffff', '#ffffff']);
+    const rand = rng(81);
+    for (let i = 0; i < 46; i++) { const [x, y, r] = [rand() * w, rand() * h, 8 + rand() * 26]; const f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, i % 2 ? 'rgba(186,140,80,.16)' : 'rgba(255,255,255,.6)'); f.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = f; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(150,104,56,${0.08 + rand() * 0.12})`; g.lineWidth = 0.8 + rand(); g.beginPath(); const [x, y] = [rand() * w, rand() * h]; g.moveTo(x, y); g.quadraticCurveTo(x + 9, y + 3, x + 12 + rand() * 20, y - 3 + rand() * 6); g.stroke(); }
+    for (let i = 0; i < 500; i++) disc(g, rand() * w, rand() * h, 0.4 + rand() * 0.9, 'rgba(255,255,255,.8)');
+  }]);
+  // A baked wafer: crossing ridges with browned hollows between them.
+  out.push(['waffle', 220, 130, (g, w, h) => {
+    fade(g, w, h, ['#f6cf8e', '#e9b468', '#d99a4a']);
+    const rand = rng(79);
+    for (let i = 0; i < 60; i++) disc(g, rand() * w, rand() * h, 6 + rand() * 14, `rgba(${i % 2 ? '150,84,28' : '255,226,168'},.1)`);
+    const step = 15.714;
+    for (const [dx, dy, color, wide] of [[1.3, 1.5, 'rgba(112,58,18,.8)', 4.4], [0, 0, '#ffdfa4', 3.2], [-0.6, -0.7, 'rgba(255,248,222,.85)', 1.1]] as const) for (const k of [-1, 1]) {
+      g.strokeStyle = color;
+      g.lineWidth = wide;
+      for (let i = -14; i < 30; i++) { g.beginPath(); g.moveTo(i * step + dx, dy - 2); g.lineTo(i * step + k * (h + 4) * 0.8 + dx, h + 2 + dy); g.stroke(); }
+    }
+  }]);
+  // Flaked chocolate, in long splinters.
+  out.push(['bark', 90, 130, (g, w, h) => { fade(g, w, h, ['#d8b8a4', '#ffffff', '#c8a490'], true); const rand = rng(80); for (let i = 0; i < 150; i++) { g.fillStyle = `rgba(${i % 2 ? '60,20,8' : '255,226,204'},${0.1 + rand() * 0.24})`; g.fillRect(rand() * w, rand() * h, 1 + rand() * 2.6, 14 + rand() * 46); } }]);
+
   // ---- Signs and tags ----
   out.push(['tags', 512, 26, (g, w, h) => { fade(g, w, h, ['#d8302f', '#d8302f']); for (let i = 0; i < 8; i++) { const x = i * 64 + 8; g.fillStyle = i % 3 === 1 ? '#ffe14a' : '#fff8ec'; g.fillRect(x, 3, 42, 20); words(g, ['$1.99', '$2.49', '2 FOR 3', '$0.99', '$3.25', '$1.50', '$4.00', '$2.75'][i], x + 21, 14, 36, 17, PRINT, '#b01e2a'); } }]);
   const sign = (name: string, w: number, h: number, draw: Draw) => out.push([name, w, h, draw]);
@@ -399,8 +440,43 @@ function everything(): [name: string, w: number, h: number, draw: Draw][] {
   sign('fresh', 300, 90, (g, w, h) => { fade(g, w, h, ['#2f8a4a', '#1f6a3a']); g.strokeStyle = '#ffe9a0'; g.lineWidth = 5; g.strokeRect(7, 7, w - 14, h - 14); words(g, 'Farm Fresh', w / 2, h * 0.52, w * 0.8, 56, SCRIPT, '#fff3c8'); });
   sign('two', 150, 190, (g, w, h) => { fade(g, w, h, ['#ffe14a', '#ffb52e']); words(g, 'BEST', w / 2, h * 0.16, w * 0.8, 42, PRINT, '#c8202f'); words(g, 'VALUE', w / 2, h * 0.36, w * 0.86, 46, PRINT, '#c8202f'); star(g, w / 2, h * 0.71, 50, '#c8202f', 16, 0.84); words(g, '2 for 3', w / 2, h * 0.715, 76, 34, SCRIPT, '#fff'); });
   sign('sodas', 200, 270, (g, w, h) => { fade(g, w, h, ['#1f9ab0', '#a8f0e0']); rays(g, w / 2, h * 0.66, h, 20, 'rgba(255,255,255,.22)'); words(g, 'Fizz Nine', w / 2, h * 0.14, w * 0.86, 58, SCRIPT, '#fff', '#a8142a', 0.13); for (let i = 0; i < 3; i++) { const x = w * (0.24 + i * 0.26); const c = ['#d81e3a', '#ff8a1e', '#3fa83a'][i]; g.fillStyle = c; g.beginPath(); g.moveTo(x - 9, h * 0.36); g.lineTo(x + 9, h * 0.36); g.lineTo(x + 11, h * 0.48); g.quadraticCurveTo(x + 24, h * 0.55, x + 22, h * 0.64); g.lineTo(x + 22, h * 0.88); g.lineTo(x - 22, h * 0.88); g.lineTo(x - 22, h * 0.64); g.quadraticCurveTo(x - 24, h * 0.55, x - 11, h * 0.48); g.fill(); g.fillStyle = '#fff3dc'; g.fillRect(x - 22, h * 0.64, 44, 32); g.fillRect(x - 10, h * 0.33, 20, 9); words(g, '9', x, h * 0.7, 30, 30, PRINT, c); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(x - 15, h * 0.55, 4, 80); } words(g, 'THREE FLAVORS. ONE NIGHT.', w / 2, h * 0.945, w * 0.86, 20, PRINT, '#0f4f5a'); });
-  sign('denimAd', 200, 290, (g, w, h) => { fade(g, w, h, ['#e9a04a', '#f0c88a']); disc(g, w / 2, h * 0.4, 74, '#ffdf9f'); g.fillStyle = '#3a5a9a'; g.beginPath(); g.moveTo(w * 0.3, h * 0.32); g.lineTo(w * 0.7, h * 0.32); g.lineTo(w * 0.74, h * 0.5); g.lineTo(w * 0.69, h * 0.86); g.lineTo(w * 0.54, h * 0.86); g.lineTo(w * 0.5, h * 0.56); g.lineTo(w * 0.46, h * 0.86); g.lineTo(w * 0.31, h * 0.86); g.lineTo(w * 0.26, h * 0.5); g.fill(); g.strokeStyle = '#ffd08a'; g.lineWidth = 2; g.beginPath(); g.moveTo(w * 0.3, h * 0.36); g.lineTo(w * 0.7, h * 0.36); g.moveTo(w / 2, h * 0.36); g.lineTo(w / 2, h * 0.52); g.stroke(); words(g, 'High Noon', w / 2, h * 0.11, w * 0.86, 50, SCRIPT, '#7a1f2a'); words(g, 'DENIM', w / 2, h * 0.235, w * 0.5, 34, PRINT, '#3a2a5a'); words(g, 'MADE FOR LONG NIGHTS', w / 2, h * 0.93, w * 0.86, 20, PRINT, '#7a1f2a'); });
   sign('crateTag', 90, 40, (g, w, h) => { fade(g, w, h, ['#fff8e0', '#fff8e0']); words(g, 'FRESH', w / 2, h * 0.3, w * 0.8, 17, PRINT, '#2f7a3a'); words(g, '$0.99', w / 2, h * 0.7, w * 0.8, 22, PRINT, '#c8202f'); });
+  // Brushed steel: soft reflections of a bright room, and fine lines along it.
+  sign('steel', 180, 180, (g, w, h) => {
+    fade(g, w, h, ['#f2f4fa', '#c2c6d4', '#a2a7b8', '#b4b9c8', '#e6e9f2', '#adb2c2']);
+    for (const [x, r, c] of [[0.16, 0.2, '255,255,255'], [0.42, 0.14, '70,74,96'], [0.68, 0.22, '255,255,255'], [0.9, 0.12, '80,84,106']] as const) {
+      const f = g.createRadialGradient(w * x, h * 0.5, 0, w * x, h * 0.5, w * r);
+      f.addColorStop(0, `rgba(${c},.17)`);
+      f.addColorStop(1, `rgba(${c},0)`);
+      g.save();
+      g.translate(0, -h);
+      g.scale(1, 3);
+      g.fillStyle = f;
+      g.fillRect(0, 0, w, h);
+      g.restore();
+    }
+    const rand = rng(80);
+    for (let i = 0; i < 240; i++) { g.fillStyle = `rgba(${i % 2 ? '255,255,255' : '50,54,74'},${0.03 + rand() * 0.09})`; g.fillRect(0, rand() * h, w, 0.8); }
+  });
+  sign('sack', 190, 230, (g, w, h) => {
+    fade(g, w, h, ['#a87c48', '#b88a54', '#9c7040']);
+    const rand = rng(66);
+    for (let i = 0; i < w; i += 3) { g.fillStyle = `rgba(${i % 2 ? '70,42,18' : '235,200,140'},${0.1 + rand() * 0.16})`; g.fillRect(i, 0, 1.4, h); }
+    for (let i = 0; i < h; i += 3) { g.fillStyle = `rgba(${i % 2 ? '70,42,18' : '235,200,140'},${0.1 + rand() * 0.16})`; g.fillRect(0, i, w, 1.4); }
+    star(g, w / 2, h * 0.34, 24, '#a8242c', 5, 0.48);
+    words(g, 'MESA FARM', w / 2, h * 0.52, w * 0.6, 24, PRINT, '#4a2c18');
+    words(g, 'POTATOES', w / 2, h * 0.64, w * 0.7, 36, PRINT, '#8f2228');
+    words(g, '55 LBS', w / 2, h * 0.77, w * 0.4, 24, PRINT, '#4a2c18');
+  });
+  sign('case', 180, 120, (g, w, h) => {
+    fade(g, w, h, ['#fff4de', '#fff4de']);
+    g.fillStyle = '#a8242e';
+    g.fillRect(0, 0, w, h * 0.24);
+    words(g, 'Mesa Cola', w / 2, h * 0.45, w * 0.8, 42, SCRIPT, '#a8242e');
+    words(g, 'SINCE SUNSET', w / 2, h * 0.65, w * 0.5, 16, PRINT, '#4a2030');
+    star(g, w / 2, h * 0.83, 11, '#a8242e', 5, 0.48);
+    words(g, '24', w * 0.9, h * 0.13, 26, 24, PRINT, '#fff4de');
+  });
   sign('dial', 60, 60, (g, w, h) => { fade(g, w, h, ['#fff3dc', '#fff3dc']); g.strokeStyle = INK; g.lineWidth = 3; for (let i = 0; i < 9; i++) { const a = 2.4 + i * 0.56; g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 20, h / 2 + Math.sin(a) * 20); g.lineTo(w / 2 + Math.cos(a) * 27, h / 2 + Math.sin(a) * 27); g.stroke(); } g.strokeStyle = '#d8302f'; g.beginPath(); g.moveTo(w / 2, h / 2); g.lineTo(w * 0.72, h * 0.25); g.stroke(); });
   return out;
 }
